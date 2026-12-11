@@ -15,22 +15,21 @@ You need a Mac with Apple silicon and a current Xcode. `make container` builds, 
 
 ## Install next to Homebrew's container
 
-Homebrew installs under `/opt/homebrew`. Install the fork into its own prefix instead of `/usr/local`:
+Each release has `container-zannagh-<version>.pkg` and `SHA256SUMS`. The package has its own identifier (`me.zannagh.container-installer`) and prefix (`/opt/zannagh/container`), so it never touches Homebrew's install or Apple's package receipt. The CLI is `/opt/zannagh/container/bin/container`; `container --version` shows the fork version, for example `1.7.1-z1`.
 
 ```sh
-tmp="$(mktemp -d)"
-xar -xf container-installer-unsigned.pkg -C "$tmp"
-mkdir -p "$HOME/.local/zannagh-container"
-(cd "$HOME/.local/zannagh-container" && pax -rz -f "$tmp/Payload")
+shasum -a 256 -c SHA256SUMS
+sudo installer -pkg container-zannagh-1.7.1-z1.pkg -target /
 ```
 
-Then run `"$HOME/.local/zannagh-container/bin/container" system start`. The package is ad-hoc signed, so macOS may ask once to allow the binaries.
-
-Both installs use the same service names and data folder, so run only one at a time:
+Both installs use the same launchd service names and data folder (`~/Library/Application Support/com.apple.container`), so run only one at a time:
 
 ```sh
-"$HOME/.local/zannagh-container/bin/container" system stop    # leave the fork
-container system start                                         # back to Homebrew's container
+container system stop                                  # stop Homebrew's container
+/opt/zannagh/container/bin/container system start      # start the fork
+
+/opt/zannagh/container/bin/container system stop       # leave the fork
+container system start                                 # back to Homebrew's container
 ```
 
-To remove the fork, stop it and delete `$HOME/.local/zannagh-container`.
+The package is unsigned and its binaries are ad-hoc signed. To remove the fork, stop it and run `sudo /opt/zannagh/container/bin/uninstall-container.sh -k` (`-d` also deletes the shared data folder).
