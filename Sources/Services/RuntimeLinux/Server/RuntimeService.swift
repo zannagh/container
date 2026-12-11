@@ -51,6 +51,7 @@ public actor RuntimeService {
     private var processes: [String: ProcessInfo] = [:]
     private var socketForwarders: [SocketForwarderResult] = []
     private var networkSessions: [XPCClientSession] = []
+    private var balloonTask: Task<Void, Never>? = nil
 
     private static let sshAuthSocketGuestPath = "/var/host-services/ssh-auth.sock"
     private static let sshAuthSocketEnvVar = "SSH_AUTH_SOCK"
@@ -963,6 +964,9 @@ public actor RuntimeService {
             let io = info.io
 
             try await container.start()
+            if let balloon = BalloonController.make(container: container, labels: info.config.labels, log: self.log) {
+                self.balloonTask = Task { await balloon.run() }
+            }
             let waitFunc: ExitMonitor.WaitHandler = {
                 let code = try await container.wait()
                 if let out = io.out {
@@ -1402,6 +1406,8 @@ public actor RuntimeService {
     }
 
     private func cleanUpContainer(containerInfo: ContainerInfo, exitStatus: ExitStatus? = nil) async throws {
+        self.balloonTask?.cancel()
+        self.balloonTask = nil
         let container = containerInfo.container
         let id = container.id
 
