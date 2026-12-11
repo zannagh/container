@@ -1,0 +1,54 @@
+name: Upstream sync
+
+permissions:
+  contents: write
+  pull-requests: write
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Rebase onto the newest Apple release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: zannagh/main
+          fetch-depth: 0
+      - name: Rebase and open a pull request
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git remote add upstream https://github.com/apple/container.git
+          git fetch --quiet --tags upstream
+          tags=$(git tag --list | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          latest=$(echo "$tags" | tail -1)
+          base=$(for t in $tags; do git merge-base --is-ancestor "$t" HEAD && echo "$t"; done | tail -1)
+          echo "base=$base latest=$latest"
+          if [ -z "$latest" ] || [ "$latest" = "$base" ] || [ "$(printf '%s\n%s\n' "$base" "$latest" | sort -V | tail -1)" != "$latest" ]; then
+            echo "Nothing newer than $base"
+            exit 0
+          fi
+          branch="sync/$latest"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "$branch already exists"
+            exit 0
+          fi
+          git checkout -q -b "$branch" zannagh/main
+          if git rebase --onto "$latest" "$base" "$branch"; then
+            printf '%s\n' "Rebased zannagh/main from $base onto $latest. Check the containerization pin (scVersion) and CI before merging." > body.txt
+          else
+            git diff --name-only --diff-filter=U | sed 's/^/- /' > files.txt
+            git rebase --abort
+            git checkout -q -B "$branch" "$latest"
+            git commit -q --allow-empty -m "Placeholder for the rebase onto $latest"
+            { echo "The automatic rebase from $base onto $latest hit conflicts and needs a manual rebase. Conflicting files:"; cat files.txt; } > body.txt
+          fi
+          git push origin "$branch"
+          gh pr create --base zannagh/main --head "$branch" --title "Sync with Apple $latest" --body-file body.txt
