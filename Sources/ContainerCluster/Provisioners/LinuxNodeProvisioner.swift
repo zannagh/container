@@ -118,6 +118,8 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
             labels: [
                 "\(ResourceLabelKeys.plugin)=\(ClusterHelper.pluginName)",
                 "\(ResourceLabelKeys.role)=\(roles.joined(separator: ","))",
+                // Kubernetes nodes get the node defaults of the memory balloon ([balloon] node* keys).
+                "fork.balloon.class=node",
             ],
             maskedPaths: [],
             mounts: [],

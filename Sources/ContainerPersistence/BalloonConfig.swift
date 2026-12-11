@@ -1,0 +1,97 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the container project authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+
+import Foundation
+
+/// The `[balloon]` section of config.toml: defaults for the memory balloon controller
+/// that returns unused guest memory to macOS.
+///
+/// Two classes of VM get separate defaults: plain containers (`service`) and
+/// Kubernetes nodes (`node`, set by `container cluster`). Container labels override
+/// these per container; see `docs/smart-balloon.md`.
+final public class BalloonConfig: Codable, Sendable {
+    public static let defaultEnabled = true
+    public static let defaultIntervalSeconds = 2
+    public static let defaultHeadroomMiB: UInt64 = 256
+    public static let defaultNodeHeadroomMiB: UInt64 = 1024
+    /// 0 means the smallest size Virtualization.framework allows.
+    public static let defaultFloorMiB: UInt64 = 0
+    public static let defaultNodeFloorMiB: UInt64 = 2048
+    public static let defaultCacheKeepMiB: UInt64 = 256
+    public static let defaultMaxCacheMiB: UInt64 = 1024
+    /// 0 means no cap on how much one shrink step may take.
+    public static let defaultShrinkStepMiB: UInt64 = 0
+    public static let defaultNodeShrinkStepMiB: UInt64 = 512
+
+    /// Turns the controller off for every container when false.
+    public let enabled: Bool
+    /// Seconds between two controller ticks.
+    public let intervalSeconds: Int
+    /// Free memory left to a plain container's guest above what it uses.
+    public let headroomMiB: UInt64
+    /// Free memory left to a Kubernetes node's guest above what it uses.
+    public let nodeHeadroomMiB: UInt64
+    /// Smallest balloon target for a plain container.
+    public let floorMiB: UInt64
+    /// Smallest balloon target for a Kubernetes node.
+    public let nodeFloorMiB: UInt64
+    /// Page cache always left to the guest.
+    public let cacheKeepMiB: UInt64
+    /// Upper bound of the page cache allowance, however much of the cache is mapped.
+    public let maxCacheMiB: UInt64
+    /// Largest single shrink step for a plain container (0: no cap).
+    public let shrinkStepMiB: UInt64
+    /// Largest single shrink step for a Kubernetes node (0: no cap).
+    public let nodeShrinkStepMiB: UInt64
+
+    public init(
+        enabled: Bool = defaultEnabled,
+        intervalSeconds: Int = defaultIntervalSeconds,
+        headroomMiB: UInt64 = defaultHeadroomMiB,
+        nodeHeadroomMiB: UInt64 = defaultNodeHeadroomMiB,
+        floorMiB: UInt64 = defaultFloorMiB,
+        nodeFloorMiB: UInt64 = defaultNodeFloorMiB,
+        cacheKeepMiB: UInt64 = defaultCacheKeepMiB,
+        maxCacheMiB: UInt64 = defaultMaxCacheMiB,
+        shrinkStepMiB: UInt64 = defaultShrinkStepMiB,
+        nodeShrinkStepMiB: UInt64 = defaultNodeShrinkStepMiB
+    ) {
+        self.enabled = enabled
+        self.intervalSeconds = intervalSeconds
+        self.headroomMiB = headroomMiB
+        self.nodeHeadroomMiB = nodeHeadroomMiB
+        self.floorMiB = floorMiB
+        self.nodeFloorMiB = nodeFloorMiB
+        self.cacheKeepMiB = cacheKeepMiB
+        self.maxCacheMiB = maxCacheMiB
+        self.shrinkStepMiB = shrinkStepMiB
+        self.nodeShrinkStepMiB = nodeShrinkStepMiB
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? Self.defaultEnabled
+        self.intervalSeconds = try c.decodeIfPresent(Int.self, forKey: .intervalSeconds) ?? Self.defaultIntervalSeconds
+        self.headroomMiB = try c.decodeIfPresent(UInt64.self, forKey: .headroomMiB) ?? Self.defaultHeadroomMiB
+        self.nodeHeadroomMiB = try c.decodeIfPresent(UInt64.self, forKey: .nodeHeadroomMiB) ?? Self.defaultNodeHeadroomMiB
+        self.floorMiB = try c.decodeIfPresent(UInt64.self, forKey: .floorMiB) ?? Self.defaultFloorMiB
+        self.nodeFloorMiB = try c.decodeIfPresent(UInt64.self, forKey: .nodeFloorMiB) ?? Self.defaultNodeFloorMiB
+        self.cacheKeepMiB = try c.decodeIfPresent(UInt64.self, forKey: .cacheKeepMiB) ?? Self.defaultCacheKeepMiB
+        self.maxCacheMiB = try c.decodeIfPresent(UInt64.self, forKey: .maxCacheMiB) ?? Self.defaultMaxCacheMiB
+        self.shrinkStepMiB = try c.decodeIfPresent(UInt64.self, forKey: .shrinkStepMiB) ?? Self.defaultShrinkStepMiB
+        self.nodeShrinkStepMiB = try c.decodeIfPresent(UInt64.self, forKey: .nodeShrinkStepMiB) ?? Self.defaultNodeShrinkStepMiB
+    }
+}

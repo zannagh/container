@@ -5,7 +5,7 @@ A maintained fork of [apple/container](https://github.com/apple/container). The 
 ## What the patches are
 
 - Restart policy (`--restart`), from apple/container#1258, rebased onto the release.
-- A memory balloon controller that returns freed guest memory to macOS. It needs the balloon device from [zannagh/containerization](https://github.com/zannagh/containerization) (apple/containerization#1000), which this fork depends on. On by default; set the label `fork.balloon=off` on a container to disable it, or `fork.balloon.headroom-mib=<n>` to change the free memory left to the guest (default 256).
+- A smart memory balloon that returns unused guest memory, including surplus page cache, to macOS. It needs the balloon device from [zannagh/containerization](https://github.com/zannagh/containerization) (apple/containerization#1000), which this fork depends on. On by default on macOS 27 and later; tune it with the `[balloon]` config section or per container with `fork.balloon.*` labels (`fork.balloon=off` turns it off). `container cluster` nodes get larger node defaults. See [docs/smart-balloon.md](docs/smart-balloon.md).
 
 Releases are tagged `v<apple-version>-z<n>`, for example `v1.7.1-z0`. Each release pairs one tag here with one tag of the containerization fork.
 
