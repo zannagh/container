@@ -58,7 +58,8 @@ let package = Package(
         .library(name: "ContainerCluster", targets: ["ContainerCluster"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/zannagh/containerization.git", exact: Version(stringLiteral: scForkVersion)),
+        // Interim: the smart-balloon branch until its release tag exists.
+        .package(url: "https://github.com/zannagh/containerization.git", branch: "feat/smart-balloon"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.7.0"),
         .package(url: "https://github.com/apple/swift-collections.git", from: "1.2.0"),
         .package(url: "https://github.com/apple/swift-configuration", from: "1.0.0"),
@@ -558,6 +559,14 @@ let package = Package(
                 "SocketForwarder",
             ],
             path: "Sources/Services/RuntimeLinux/Server"
+        ),
+        .testTarget(
+            name: "ContainerRuntimeLinuxServerTests",
+            dependencies: [
+                "ContainerPersistence",
+                "ContainerResource",
+                "ContainerRuntimeLinuxServer",
+            ]
         ),
         .target(
             name: "ContainerRuntimeClient",

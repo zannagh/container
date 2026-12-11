@@ -14,34 +14,52 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
+import ContainerPersistence
 import Containerization
 import Foundation
 import Logging
 import Virtualization
 
-/// Returns freed guest memory to macOS by sizing the VM's memory balloon
-/// from the container's working set (needs the balloon device in the zannagh/containerization fork).
+/// Returns unused guest memory to macOS by driving the VM's memory balloon
+/// (needs the balloon device from the zannagh/containerization fork).
 ///
-/// On by default. Container labels:
-/// - `fork.balloon=off` turns it off for that container.
-/// - `fork.balloon.headroom-mib=<n>` sets the free memory left to the guest (default 256).
-struct BalloonController: Sendable {
-    static let offLabel = "fork.balloon"
-    static let headroomLabel = "fork.balloon.headroom-mib"
-
+/// A thin loop around `BalloonPolicy`: every tick it reads the container's cgroup memory,
+/// asks the policy what to do, and carries it out through the guest agent
+/// (`memory.reclaim`, `vm.compact_memory`) and `setTargetVirtualMachineMemory`.
+/// Settings come from the `[balloon]` config section and the container's labels
+/// (see `BalloonLabels`).
+actor BalloonController {
     let container: LinuxContainer
-    let headroom: UInt64
+    let settings: BalloonSettings
     let log: Logger
-    let interval: Duration = .seconds(2)
-    let shrinkTicks = 3
+    private var agent: Vminitd?
 
-    /// Returns a controller unless the labels turn it off.
-    static func make(container: LinuxContainer, labels: [String: String], log: Logger) -> BalloonController? {
-        if labels[offLabel]?.lowercased() == "off" {
+    init(container: LinuxContainer, settings: BalloonSettings, log: Logger) {
+        self.container = container
+        self.settings = settings
+        self.log = log
+    }
+
+    /// Returns a controller unless the config, the labels or the macOS version turn it off.
+    static func make(
+        container: LinuxContainer,
+        labels: [String: String],
+        config: BalloonConfig,
+        log: Logger
+    ) -> BalloonController? {
+        // Balloon pages are only handed back to macOS reliably from macOS 27 on.
+        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)) else {
+            log.info("balloon: needs macOS 27 or later, controller off")
             return nil
         }
-        let mib = UInt64(labels[headroomLabel] ?? "") ?? 256
-        return BalloonController(container: container, headroom: mib << 20, log: log)
+        let mib = BalloonSettings.mib
+        let vmSize = (container.vm.memoryInBytes + mib - 1) / mib * mib
+        let minimum = VZVirtualMachineConfiguration.minimumAllowedMemorySize
+        guard let settings = BalloonLabels.settings(config: config, labels: labels, vmSize: vmSize, vzMinimum: minimum) else {
+            log.info("balloon: off by config or label")
+            return nil
+        }
+        return BalloonController(container: container, settings: settings, log: log)
     }
 
     func run() async {
@@ -49,44 +67,113 @@ struct BalloonController: Sendable {
             log.info("balloon: no VZ instance, controller off")
             return
         }
-        let mib: UInt64 = 1 << 20
-        let vmSize = (container.vm.memoryInBytes + mib - 1) / mib * mib
-        let minimum = VZVirtualMachineConfiguration.minimumAllowedMemorySize
-        var current = vmSize
-        var lowerSince = 0
-        log.info("balloon: start", metadata: ["vmMiB": "\(vmSize / mib)", "headroomMiB": "\(headroom / mib)"])
-        while !Task.isCancelled {
+        let mib = BalloonSettings.mib
+        let reclaimPath = "/sys/fs/cgroup/container/\(container.id)/memory.reclaim"
+        var state = BalloonState(vmSize: settings.vmSize)
+        log.info(
+            "balloon: start",
+            metadata: [
+                "vmMiB": "\(settings.vmSize / mib)", "floorMiB": "\(settings.floor / mib)",
+                "headroomMiB": "\(settings.headroom / mib)", "cacheKeepMiB": "\(settings.cacheKeep / mib)",
+            ])
+        while !Task.isCancelled && !state.disabled {
             do {
-                try await Task.sleep(for: interval)
+                try await Task.sleep(for: settings.interval)
             } catch {
                 break
             }
             guard let mem = try? await container.statistics(categories: .memory).memory else {
                 continue
             }
-            let working = mem.usageBytes > mem.inactiveFile ? mem.usageBytes - mem.inactiveFile : mem.usageBytes
-            let wanted = working + headroom + VMResources.guestMemoryOverhead
-            let target = min(vmSize, max(minimum, (wanted + mib - 1) / mib * mib))
-            if target > current {
-                lowerSince = 0
-            } else if current - target > 64 * mib {
-                lowerSince += 1
-                if lowerSince < shrinkTicks {
-                    continue
-                }
-            } else {
-                continue
-            }
+            let sample = Self.sample(mem)
+            let (decision, next) = BalloonPolicy.step(sample: sample, state: state, settings: settings)
+            state = next
+            state = await carryOut(decision, sample: sample, state: state, vm: vm, reclaimPath: reclaimPath)
+        }
+        if state.disabled {
+            log.warning("balloon: too many failed target changes, controller off")
+        }
+        await dropAgent()
+    }
+
+    static func sample(_ mem: ContainerStatistics.MemoryStatistics) -> BalloonSample {
+        BalloonSample(
+            usage: mem.usageBytes,
+            file: mem.cacheBytes,
+            inactiveFile: mem.inactiveFile,
+            activeFile: mem.activeFile,
+            shmem: mem.shmem,
+            fileMapped: mem.fileMapped,
+            pgstealDirect: mem.pgstealDirect
+        )
+    }
+
+    private func carryOut(
+        _ decision: BalloonDecision,
+        sample: BalloonSample,
+        state: BalloonState,
+        vm: VZVirtualMachineInstance,
+        reclaimPath: String
+    ) async -> BalloonState {
+        let mib = BalloonSettings.mib
+        if let bytes = decision.reclaimBytes {
+            await reclaim(bytes: bytes, path: reclaimPath, vm: vm)
+        }
+        if decision.compact {
+            // Virtualization.framework recommends compacting guest memory before inflating the balloon.
             do {
-                try await vm.setTargetVirtualMachineMemory(size: target)
-                log.info(
-                    "balloon: target",
-                    metadata: ["workingMiB": "\(working / mib)", "fromMiB": "\(current / mib)", "toMiB": "\(target / mib)"])
-                current = target
-                lowerSince = 0
+                try await connectedAgent(vm).sysctl(settings: ["vm.compact_memory": "1"])
             } catch {
-                log.warning("balloon: set target failed", metadata: ["error": "\(error)"])
+                await dropAgent()
+                log.debug("balloon: compact failed", metadata: ["error": "\(error)"])
             }
         }
+        guard let target = decision.target else {
+            return state
+        }
+        do {
+            try await vm.setTargetVirtualMachineMemory(size: target)
+            log.info(
+                "balloon: target",
+                metadata: [
+                    "reason": "\(decision.reason.rawValue)", "fromMiB": "\(state.current / mib)", "toMiB": "\(target / mib)",
+                    "usageMiB": "\(sample.usage / mib)", "fileMiB": "\(sample.file / mib)",
+                    "floorMiB": "\(BalloonPolicy.floor(sample) / mib)",
+                    "allowanceMiB": "\(BalloonPolicy.allowance(sample, settings) / mib)",
+                ])
+            return BalloonPolicy.applied(target, ok: true, to: state, settings: settings)
+        } catch {
+            log.warning("balloon: set target failed", metadata: ["error": "\(error)", "toMiB": "\(target / mib)"])
+            return BalloonPolicy.applied(target, ok: false, to: state, settings: settings)
+        }
+    }
+
+    /// Asks the guest kernel to drop page cache from the container's cgroup.
+    private func reclaim(bytes: UInt64, path: String, vm: VZVirtualMachineInstance) async {
+        var flags = WriteFileFlags()
+        flags.append = true
+        do {
+            let agent = try await connectedAgent(vm)
+            try await agent.writeFile(path: path, data: Data("\(bytes)".utf8), flags: flags, mode: 0)
+        } catch {
+            // A short reclaim fails with EAGAIN; the next sample shows what went.
+            log.debug("balloon: reclaim", metadata: ["askedMiB": "\(bytes / BalloonSettings.mib)", "error": "\(error)"])
+        }
+    }
+
+    private func connectedAgent(_ vm: VZVirtualMachineInstance) async throws -> Vminitd {
+        if let agent {
+            return agent
+        }
+        let dialed = try await vm.dialAgent()
+        agent = dialed
+        return dialed
+    }
+
+    private func dropAgent() async {
+        if let agent {
+            try? await agent.close()
+        }
+        agent = nil
     }
 }

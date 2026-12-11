@@ -964,7 +964,19 @@ public actor RuntimeService {
             let io = info.io
 
             try await container.start()
-            if let balloon = BalloonController.make(container: container, labels: info.config.labels, log: self.log) {
+            let balloonConfig: BalloonConfig
+            do {
+                balloonConfig = try await ConfigurationLoader.load().balloon
+            } catch {
+                self.log.warning("balloon: cannot read config, using defaults", metadata: ["error": "\(error)"])
+                balloonConfig = BalloonConfig()
+            }
+            if let balloon = BalloonController.make(
+                container: container,
+                labels: info.config.labels,
+                config: balloonConfig,
+                log: self.log
+            ) {
                 self.balloonTask = Task { await balloon.run() }
             }
             let waitFunc: ExitMonitor.WaitHandler = {

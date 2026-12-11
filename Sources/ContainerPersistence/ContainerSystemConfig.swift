@@ -24,6 +24,7 @@ import Foundation
 /// Each section maps to a nested struct. Missing keys fall back to
 /// hardcoded defaults via custom `init(from:)` implementations.
 public final class ContainerSystemConfig: Codable, Sendable, Initable {
+    public let balloon: BalloonConfig
     public let build: BuildConfig
     public let container: ContainerConfig
     public let dns: DNSConfig
@@ -34,6 +35,7 @@ public final class ContainerSystemConfig: Codable, Sendable, Initable {
     public let vminit: VminitConfig
 
     public init(
+        balloon: BalloonConfig = .init(),
         build: BuildConfig = .init(),
         container: ContainerConfig = .init(),
         dns: DNSConfig = .init(),
@@ -43,6 +45,7 @@ public final class ContainerSystemConfig: Codable, Sendable, Initable {
         registry: RegistryConfig = .init(),
         vminit: VminitConfig = .init()
     ) {
+        self.balloon = balloon
         self.build = build
         self.container = container
         self.dns = dns
@@ -54,6 +57,7 @@ public final class ContainerSystemConfig: Codable, Sendable, Initable {
     }
 
     public init() {
+        self.balloon = .init()
         self.build = .init()
         self.container = .init()
         self.dns = .init()
@@ -66,6 +70,7 @@ public final class ContainerSystemConfig: Codable, Sendable, Initable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.balloon = try container.decodeIfPresent(BalloonConfig.self, forKey: .balloon) ?? .init()
         self.build = try container.decodeIfPresent(BuildConfig.self, forKey: .build) ?? .init()
         self.container = try container.decodeIfPresent(ContainerConfig.self, forKey: .container) ?? .init()
         self.dns = try container.decodeIfPresent(DNSConfig.self, forKey: .dns) ?? .init()
