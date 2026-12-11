@@ -25,13 +25,19 @@ jobs:
         with:
           name: container-package
           path: outputs
-      - name: Checksums
+      - name: Name the package and write checksums
         working-directory: outputs
-        run: shasum -a 256 *.pkg > SHA256SUMS
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          mv container-installer-unsigned.pkg "container-zannagh-${version}.pkg"
+          shasum -a 256 *.pkg > SHA256SUMS
+          cat SHA256SUMS
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "${TAG}" outputs/*.pkg outputs/SHA256SUMS --repo "${GITHUB_REPOSITORY}" --title "${TAG}" \
-            --notes "Apple's container release plus the patches on the zannagh/main branch. The installer package is unsigned; see ZANNAGH.md."
+            --notes "Apple's container release plus the patches on the zannagh/main branch. The installer package is unsigned and installs into /opt/zannagh/container (package id me.zannagh.container-installer); see ZANNAGH.md."

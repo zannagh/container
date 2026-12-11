@@ -34,7 +34,12 @@ build-tests test integration integration-only coverage coverage-all coverage-uni
 # ordinary builds; the coverage-* targets opt in via a target-specific value so
 # only those goals compile instrumented binaries.
 COVERAGE_FLAG ?=
-export RELEASE_VERSION ?= $(shell git describe --tags --always)
+# Fork tags are v<apple-version>-z<n>; the version string drops the leading v (1.7.1-z1).
+export RELEASE_VERSION ?= $(patsubst v%,%,$(shell git describe --tags --always))
+# The fork's installer: its own package identifier and prefix, so it never takes over
+# the receipt or files of Apple's package (com.apple.container-installer in /usr/local).
+PKG_IDENTIFIER ?= me.zannagh.container-installer
+PKG_INSTALL_LOCATION ?= /opt/zannagh/container
 export GIT_COMMIT := $(shell git rev-parse HEAD)
 
 # Commonly used locations
@@ -237,8 +242,6 @@ $(STAGING_DIR):
 	@install "$(BUILD_BIN_DIR)/container-builder" "$(join $(STAGING_DIR), libexec/container/plugins/builder/bin/builder)"
 	@install Sources/Plugins/ContainerBuilder/config.toml "$(join $(STAGING_DIR), libexec/container/plugins/builder/config.toml)"
 
-	@echo Install update script
-	@install scripts/update-container.sh "$(join $(STAGING_DIR), bin/update-container.sh)"
 	@echo Install uninstaller script
 	@install scripts/uninstall-container.sh "$(join $(STAGING_DIR), bin/uninstall-container.sh)"
 
@@ -264,7 +267,7 @@ installer-pkg: $(STAGING_DIR)
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/builder/bin/builder)"
 
 	@echo Creating application installer
-	@pkgbuild --root "$(STAGING_DIR)" --identifier com.apple.container-installer --install-location /usr/local --version ${RELEASE_VERSION} $(PKG_PATH)
+	@pkgbuild --root "$(STAGING_DIR)" --identifier $(PKG_IDENTIFIER) --install-location $(PKG_INSTALL_LOCATION) --version ${RELEASE_VERSION} $(PKG_PATH)
 	@rm -rf "$(STAGING_DIR)"
 
 .PHONY: dsym

@@ -59,6 +59,18 @@ jobs:
         run: make container
       - name: Unit tests
         run: make test
+      - name: Check the install contract
+        run: |
+          pkg="$GITHUB_WORKSPACE/bin/${BUILD_CONFIGURATION}/container-installer-unsigned.pkg"
+          work="$(mktemp -d)"
+          (cd "$work" && xar -xf "$pkg" PackageInfo)
+          cat "$work/PackageInfo"
+          grep -q 'identifier="me.zannagh.container-installer"' "$work/PackageInfo"
+          grep -q 'install-location="/opt/zannagh/container"' "$work/PackageInfo"
+          expected="$(git describe --tags --always)"
+          expected="${expected#v}"
+          bin/container --version
+          bin/container --version | grep -F "$expected"
       - name: Collect package
         run: |
           mkdir -p outputs

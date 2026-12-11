@@ -15,7 +15,9 @@
 
 set -uo pipefail
 
-INSTALL_DIR="/usr/local"
+# The fork installs into its own prefix under its own package identifier.
+INSTALL_DIR="/opt/zannagh/container"
+PKG_ID="me.zannagh.container-installer"
 DELETE_DATA=
 OPTS=0
 
@@ -64,7 +66,7 @@ if [ "$EUID" -ne 0 ]; then
     echo "This script requires an administrator password to remove the application files from system directories."
 fi
 
-FILES=$(pkgutil --only-files --files com.apple.container-installer)
+FILES=$(pkgutil --only-files --files $PKG_ID)
 for i in ${FILES[@]}; do
     # this command can fail for some of the reported files from pkgutil such as 
     # `/usr/local/bin/._uninstall-container.sh``
@@ -72,14 +74,14 @@ for i in ${FILES[@]}; do
 done
 
 
-DIRS=($(pkgutil --only-dirs --files com.apple.container-installer))
+DIRS=($(pkgutil --only-dirs --files $PKG_ID))
 for ((i=${#DIRS[@]}-1; i>=0; i--)); do 
     # this command will fail when trying to remove `bin` and `libexec` since those directories
     # may not be empty
     sudo rmdir $INSTALL_DIR/${DIRS[$i]} &> /dev/null
 done
 
-sudo pkgutil --forget com.apple.container-installer > /dev/null
+sudo pkgutil --forget $PKG_ID > /dev/null
 echo 'Removed `container` tool and helpers'
 
 if [ "$DELETE_DATA" = true ]; then
