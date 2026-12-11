@@ -15,7 +15,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/zannagh/containerization.git",
       "state" : {
-        "revision" : "84c5c9c2aeea347c75b328cff53b653489de69bc",
+        "revision" : "5e43880e15c8345ffc2ad06db4d3675d30cd1fe5",
         "version" : "0.54.0-z0"
       }
     },
