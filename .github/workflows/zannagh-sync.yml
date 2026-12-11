@@ -41,14 +41,20 @@ jobs:
             exit 0
           fi
           git checkout -q -b "$branch" zannagh/main
-          if git rebase --onto "$latest" "$base" "$branch"; then
-            printf '%s\n' "Rebased zannagh/main from $base onto $latest. Check the containerization pin (scVersion) and CI before merging." > body.txt
+          git checkout -q --detach
+          if git rebase --onto "$latest" "$base" HEAD > /dev/null 2>&1; then
+            result="The rebase of zannagh/main from $base onto $latest applies cleanly."
           else
-            git diff --name-only --diff-filter=U | sed 's/^/- /' > files.txt
+            files=$(git diff --name-only --diff-filter=U | sed 's/^/- /')
             git rebase --abort
-            git checkout -q -B "$branch" "$latest"
-            git commit -q --allow-empty -m "Placeholder for the rebase onto $latest"
-            { echo "The automatic rebase from $base onto $latest hit conflicts and needs a manual rebase. Conflicting files:"; cat files.txt; } > body.txt
+            result="The rebase of zannagh/main from $base onto $latest has conflicts in:
+          $files"
           fi
+          git checkout -q "$branch"
+          mkdir -p .github/sync
+          printf '%s\n' "# Apple $latest" "" "$result" "" "Rebase locally: git rebase --onto $latest $base zannagh/main" > ".github/sync/$latest.md"
+          git add .github/sync
+          git commit -q -m "Note upstream release $latest"
           git push origin "$branch"
-          gh pr create --base zannagh/main --head "$branch" --title "Sync with Apple $latest" --body-file body.txt
+          printf '%s\n' "$result" > body.txt
+          gh pr create --base zannagh/main --head "$branch" --title "Apple $latest is out" --body-file body.txt
