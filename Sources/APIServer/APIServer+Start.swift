@@ -309,7 +309,13 @@ extension APIServer {
             routes[XPCRoute.containerExport] = XPCServer.route(harness.export)
             routes[XPCRoute.containerClean] = XPCServer.route(harness.clean)
 
-            async let _ = try service.runRestartScheduler()
+            Task {
+                do {
+                    try await service.runRestartScheduler()
+                } catch {
+                    log.error("restart scheduler stopped", metadata: ["error": "\(error)"])
+                }
+            }
 
             return service
         }
