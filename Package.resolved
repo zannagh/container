@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/zannagh/containerization.git",
       "state" : {
-        "branch" : "feat/smart-balloon",
-        "revision" : "a53267e85febca95128c2d7332b15b03458738ab"
+        "revision" : "24ba1ff66a9108b9aefcd6ce329f578940ab5e5e",
+        "version" : "0.54.0-z1"
       }
     },
     {
