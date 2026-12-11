@@ -85,13 +85,21 @@ final public class BalloonConfig: Codable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? Self.defaultEnabled
         self.intervalSeconds = try c.decodeIfPresent(Int.self, forKey: .intervalSeconds) ?? Self.defaultIntervalSeconds
-        self.headroomMiB = try c.decodeIfPresent(UInt64.self, forKey: .headroomMiB) ?? Self.defaultHeadroomMiB
-        self.nodeHeadroomMiB = try c.decodeIfPresent(UInt64.self, forKey: .nodeHeadroomMiB) ?? Self.defaultNodeHeadroomMiB
-        self.floorMiB = try c.decodeIfPresent(UInt64.self, forKey: .floorMiB) ?? Self.defaultFloorMiB
-        self.nodeFloorMiB = try c.decodeIfPresent(UInt64.self, forKey: .nodeFloorMiB) ?? Self.defaultNodeFloorMiB
-        self.cacheKeepMiB = try c.decodeIfPresent(UInt64.self, forKey: .cacheKeepMiB) ?? Self.defaultCacheKeepMiB
-        self.maxCacheMiB = try c.decodeIfPresent(UInt64.self, forKey: .maxCacheMiB) ?? Self.defaultMaxCacheMiB
-        self.shrinkStepMiB = try c.decodeIfPresent(UInt64.self, forKey: .shrinkStepMiB) ?? Self.defaultShrinkStepMiB
-        self.nodeShrinkStepMiB = try c.decodeIfPresent(UInt64.self, forKey: .nodeShrinkStepMiB) ?? Self.defaultNodeShrinkStepMiB
+        self.headroomMiB = try Self.mib(c, .headroomMiB) ?? Self.defaultHeadroomMiB
+        self.nodeHeadroomMiB = try Self.mib(c, .nodeHeadroomMiB) ?? Self.defaultNodeHeadroomMiB
+        self.floorMiB = try Self.mib(c, .floorMiB) ?? Self.defaultFloorMiB
+        self.nodeFloorMiB = try Self.mib(c, .nodeFloorMiB) ?? Self.defaultNodeFloorMiB
+        self.cacheKeepMiB = try Self.mib(c, .cacheKeepMiB) ?? Self.defaultCacheKeepMiB
+        self.maxCacheMiB = try Self.mib(c, .maxCacheMiB) ?? Self.defaultMaxCacheMiB
+        self.shrinkStepMiB = try Self.mib(c, .shrinkStepMiB) ?? Self.defaultShrinkStepMiB
+        self.nodeShrinkStepMiB = try Self.mib(c, .nodeShrinkStepMiB) ?? Self.defaultNodeShrinkStepMiB
+    }
+
+    /// The config decoder reads integers as `Int`; negative values count as 0.
+    private static func mib(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> UInt64? {
+        guard let value = try c.decodeIfPresent(Int.self, forKey: key) else {
+            return nil
+        }
+        return UInt64(max(0, value))
     }
 }
