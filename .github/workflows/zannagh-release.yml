@@ -1,0 +1,37 @@
+name: Release
+
+permissions:
+  contents: read
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+-z[0-9]+"
+
+jobs:
+  ci:
+    uses: ./.github/workflows/zannagh-ci.yml
+    with:
+      release: true
+
+  release:
+    name: Publish release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: container-package
+          path: outputs
+      - name: Checksums
+        working-directory: outputs
+        run: shasum -a 256 *.pkg > SHA256SUMS
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "${TAG}" outputs/*.pkg outputs/SHA256SUMS --repo "${GITHUB_REPOSITORY}" --title "${TAG}" \
+            --notes "Apple's container release plus the patches on the zannagh/main branch. The installer package is unsigned; see ZANNAGH.md."

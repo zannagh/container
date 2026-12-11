@@ -1,0 +1,69 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [zannagh/main]
+  pull_request:
+    branches: [zannagh/main]
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+jobs:
+  cluster-shim:
+    name: Build cluster-shim
+    runs-on: ubuntu-24.04
+    container: swift:6.3.0-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y make
+      - name: Install Static Linux SDK
+        run: make -C cluster-shim linux-sdk
+      - name: Build cluster-shim (static musl, aarch64)
+        run: make -C cluster-shim build-native ARCH=aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cluster-shim
+          path: cluster-shim/bin/cluster-shim
+          if-no-files-found: error
+
+  build-and-test:
+    name: Build, unit tests, package
+    needs: cluster-shim
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      CLUSTER_SHIM_BINARY: cluster-shim/bin/cluster-shim
+      BUILD_CONFIGURATION: ${{ inputs.release && 'release' || 'debug' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: cluster-shim
+          path: cluster-shim/bin
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Build and package
+        run: make container
+      - name: Unit tests
+        run: make test
+      - name: Collect package
+        run: |
+          mkdir -p outputs
+          cp "bin/${BUILD_CONFIGURATION}/container-installer-unsigned.pkg" outputs/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: container-package
+          path: outputs/
+          if-no-files-found: error
