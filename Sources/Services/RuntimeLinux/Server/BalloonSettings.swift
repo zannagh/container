@@ -35,12 +35,30 @@ struct BalloonSettings: Sendable, Equatable {
     var reclaimEveryTicks = 5
     /// Differences below this do not shrink the VM or trigger a reclaim.
     var deadband: UInt64 = 64 * mib
-    /// Direct-reclaim pages per tick that count as a stall (10 MiB of 4 KiB pages).
+    /// Direct-reclaim pages per tick, beyond what the controller caused itself,
+    /// that count as a pressure tick (10 MiB of 4 KiB pages).
     var directStealPages: UInt64 = 2560
-    /// Extra memory granted on a stall.
+    /// Pressure ticks within the last `pressureWindow` ticks that make pressure sustained.
+    var pressureTicks = 3
+    var pressureWindow = 5
+    /// Largest deflate for sustained pressure.
     var burstGrow: UInt64 = 512 * mib
-    /// Ticks without shrink or trim after a stall (60 s at 2 s ticks).
+    /// Smallest deflate for sustained pressure; in between it is twice the stolen memory.
+    var minGrow: UInt64 = 128 * mib
+    /// Ticks between two pressure deflates (10 s).
+    var deflateGapTicks = 5
+    /// Ticks without shrink or trim after a deflate (60 s); doubles for each deflate
+    /// that follows the previous one within `quietTicks`, up to `maxHoldTicks`.
     var holdTicks = 30
+    var maxHoldTicks = 450
+    var quietTicks = 300
+    /// Ticks in which direct reclaim up to what the controller reclaimed or shrank
+    /// counts as its own and not as pressure (20 s).
+    var settleTicks = 10
+    /// Ticks for which a shrink stays above the level that last ran short (30 min).
+    var learnTicks = 900
+    /// Smallest shrink step near the target when steps are capped.
+    var fineStep: UInt64 = 128 * mib
     /// Failed target changes in a row after which the controller turns itself off.
     var maxFailures = 3
 }
