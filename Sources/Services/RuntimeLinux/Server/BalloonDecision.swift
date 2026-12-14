@@ -23,6 +23,8 @@ struct BalloonDecision: Sendable, Equatable {
         case burst
         /// Sustained page cache refaults: the guest re-reads its file working set. Deflate in proportion.
         case refault
+        /// Idle refaults above the node's budget: one budget step.
+        case budget
         case hold
         case shrink
         case trim

@@ -53,7 +53,8 @@ enum BalloonRefault {
             state.refaultHistory.removeFirst(state.refaultHistory.count - kept)
         }
         state.refaultBaseline = min(state.refaultBaseline, state.refaultHistory.max() ?? 0)
-        let excess = delta > state.refaultBaseline ? delta - state.refaultBaseline : 0
+        let level = state.refaultBaseline + 2 * settings.refaultBudgetPages
+        let excess = delta > level ? delta - level : 0
         state.recentRefault.append(excess)
         // The controller's own refaults are no pressure, but they still keep it from shrinking further.
         if raw > state.refaultBaseline + settings.refaultQuietPages {
@@ -67,15 +68,20 @@ enum BalloonRefault {
             state.refaultDeflates = 0
             state.refaultAdded = 0
         }
-        if state.refaultRunTicks >= settings.refaultSettleTicks, settings.refaultSettleTicks > 0 {
-            adoptBaseline(&state)
+        if state.refaultRunTicks >= settings.refaultSettleTicks, settings.refaultSettleTicks > 0,
+            !BalloonBudget.enabled(settings)
+        {
+            adoptBaseline(&state, settings)
         }
         return excess
     }
 
     /// True while refaults ran above `refaultQuietPages` within the last `refaultQuietTicks` ticks.
     static func running(_ state: BalloonState, _ settings: BalloonSettings) -> Bool {
-        state.sinceRefault < settings.refaultQuietTicks
+        if BalloonBudget.enabled(settings) {
+            return BalloonBudget.busy(state, settings)
+        }
+        return state.sinceRefault < settings.refaultQuietTicks
     }
 
     /// Mean refaulted pages per tick (net of the controller's own) over the pressure window.
@@ -93,11 +99,16 @@ enum BalloonRefault {
     static func answer(_ state: inout BalloonState, _ settings: BalloonSettings) -> Bool {
         let ticks = BalloonPressure.window(settings)
         let steal = state.recentSteal.suffix(ticks).filter { $0 > settings.directStealPages }.count
-        guard 2 * steal <= ticks, state.refaultDeflates >= max(0, settings.maxRefaultDeflates) else {
+        // With a budget, a round is as long as a budget round and only a fall under an eighth
+        // counts as no response: where room helps weakly, two deflates lower refaults by less
+        // than a quarter, and a baseline taken then swallows what room would fix.
+        let budget = BalloonBudget.enabled(settings)
+        let round = budget ? max(1, settings.budgetRoundSteps) : max(0, settings.maxRefaultDeflates)
+        guard 2 * steal <= ticks, state.refaultDeflates >= round else {
             return true
         }
         let current = rate(state, settings)
-        if current * 4 < state.refaultReference * 3 {
+        if budget ? current * 8 < state.refaultReference * 7 : current * 4 < state.refaultReference * 3 {
             state.refaultDeflates = 0
             state.refaultAdded = 0
             return true
@@ -105,9 +116,14 @@ enum BalloonRefault {
         if state.refaultAdded < 2 * current * BalloonPressure.pageSize, state.current < settings.vmSize {
             return true
         }
+        if BalloonBudget.growing(state, settings) {
+            state.refaultDeflates = 0
+            state.refaultAdded = 0
+            return true
+        }
         state.episodeAdded -= min(state.episodeAdded, state.refaultAdded)
         state.refaultAdded = 0
-        adoptBaseline(&state)
+        adoptBaseline(&state, settings)
         return false
     }
 
@@ -123,11 +139,13 @@ enum BalloonRefault {
     }
 
     /// Takes the 90th percentile of the last `refaultQuietTicks` ticks as the baseline:
-    /// refaults at that level are not the balloon's doing.
-    static func adoptBaseline(_ state: inout BalloonState) {
+    /// refaults at that level are not the balloon's doing. With a budget, the median: the
+    /// budget already leaves room for the peaks, and a p90 would let them pass as quiet.
+    static func adoptBaseline(_ state: inout BalloonState, _ settings: BalloonSettings) {
         let sorted = state.refaultHistory.sorted()
-        let p90 = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, sorted.count * 9 / 10)]
-        state.refaultBaseline = max(state.refaultBaseline, p90)
+        let share = BalloonBudget.enabled(settings) ? 5 : 9
+        let level = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, sorted.count * share / 10)]
+        state.refaultBaseline = max(state.refaultBaseline, level)
         state.recentRefault = state.recentRefault.map { _ in 0 }
         state.sinceRefault = 0
         state.refaultRunTicks = 0

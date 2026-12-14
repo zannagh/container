@@ -108,9 +108,15 @@ enum BalloonPressure {
         let ticks = window(settings)
         let refaulted = state.recentRefault.suffix(ticks).filter { $0 > settings.refaultPages }.reduce(0, +)
         let pages = state.recentSteal.suffix(ticks).reduce(0, +) + refaulted
-        let grow = min(settings.burstGrow, max(settings.minGrow, 2 * pages * pageSize))
-        let grown = min(settings.vmSize, BalloonPolicy.roundUpMiB(max(wanted, state.current + grow)))
         let refault = 2 * refaultTicks(in: ticks, state, settings) > pressureTicks(in: ticks, state, settings)
+        var cap = settings.burstGrow
+        if refault, BalloonBudget.enabled(settings), settings.budgetStep > 0 {
+            // A budget round is longer: smaller steps keep it from walking to the full VM on
+            // refaults no size removes.
+            cap = min(cap, max(settings.minGrow, settings.budgetStep))
+        }
+        let grow = min(cap, max(settings.minGrow, 2 * pages * pageSize))
+        let grown = min(settings.vmSize, BalloonPolicy.roundUpMiB(max(wanted, state.current + grow)))
         if refault {
             BalloonRefault.deflated(added: grown > state.current ? grown - state.current : 0, &state, settings)
         }
@@ -126,6 +132,7 @@ enum BalloonPressure {
         state.episodeAdded += grown > state.current ? grown - state.current : 0
         state.episodeOpen = true
         state.lastDeflateTick = state.tick
+        state.lastResizeTick = state.tick
         state.hold = max(state.hold, holdTicks(streak: state.deflateStreak, settings))
         state.lowerSince = 0
         state.recentSteal.removeAll()

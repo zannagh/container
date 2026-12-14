@@ -62,6 +62,15 @@ struct BalloonState: Sendable, Equatable {
     var lastProbeTick: Int? = nil
     var probePending = false
     var probeFailures = 0
+    /// Budget steps in this round, the level the round's first one answered, the bytes the
+    /// round added, and the tick the target last changed for anything but plain growth.
+    var budgetSteps = 0
+    var budgetReference: UInt64 = 0
+    var budgetAdded: UInt64 = 0
+    var lastResizeTick = 0
+    var lastShrinkTick: Int? = nil
+    /// Memory that is not cache, per tick, the last `refaultSettleTicks` ticks (budget only).
+    var recentFloor: [UInt64] = []
     var failures = 0
     var disabled = false
 

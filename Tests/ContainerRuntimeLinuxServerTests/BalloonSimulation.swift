@@ -74,11 +74,19 @@ struct BalloonSimulation {
     /// The release 3 (z3) rules expressed in today's settings: refaults are no signal at all,
     /// no working set floor, and the correction is halved every `learnTicks` whatever happens.
     static func z3(_ settings: BalloonSettings) -> BalloonSettings {
-        var s = settings
+        var s = z4(settings)
         s.refaultPages = .max
         s.refaultQuietPages = .max
         s.workingSetMargin = nil
         s.maxProbeBackoff = 0
+        return s
+    }
+
+    /// The release 4 (z4) rules expressed in today's settings: no refault budget, so refaults
+    /// below the pressure level are quiet against a baseline the first rounds set.
+    static func z4(_ settings: BalloonSettings) -> BalloonSettings {
+        var s = settings
+        s.refaultBudgetPages = 0
         return s
     }
 
