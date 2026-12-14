@@ -24,10 +24,14 @@
 ///
 /// So a pressure deflate opens an episode. Once the guest stays quiet for `verifyTicks`,
 /// the episode closes: the streak ends, and what the VM then holds above the computed
-/// target becomes the correction, added to every later target. Pressure at that proven
-/// level must persist for `persistTicks` before the next deflate. After `learnTicks`
-/// without pressure the correction is halved (at least by `fineStep`), a probe whether the
-/// guest still needs it; falling usage lowers the target through the formula itself.
+/// target becomes the correction, added to every later target. It grows by at most what
+/// the episode's deflates added, so a deflate while the balloon is still shrinking toward
+/// its first target does not turn the rest of that gap into a correction. Pressure at the
+/// proven level must persist for `persistTicks` before the next deflate. Every `learnTicks`
+/// after the last deflate the correction is halved (at least by `fineStep`), a probe whether
+/// the guest still needs it: short pressure that is not answered does not stop the probes,
+/// so recurring bursts cannot ratchet it up. Falling usage lowers the target through the
+/// formula itself.
 enum BalloonCorrection {
     /// The computed target plus the correction, at most the VM size.
     static func corrected(_ wanted: UInt64, _ state: BalloonState, _ settings: BalloonSettings) -> UInt64 {
@@ -40,7 +44,7 @@ enum BalloonCorrection {
     }
 
     /// Closes the episode after `verifyTicks` quiet ticks, or probes the correction down
-    /// after each `learnTicks` quiet ticks. Call once per tick, after `BalloonPressure.observe`.
+    /// every `learnTicks` after the last deflate. Call once per tick, after `BalloonPressure.observe`.
     static func update(wanted: UInt64, state: inout BalloonState, settings: BalloonSettings) {
         if state.episodeOpen {
             guard settings.verifyTicks > 0, state.sincePressure >= settings.verifyTicks else {
@@ -48,11 +52,14 @@ enum BalloonCorrection {
             }
             state.episodeOpen = false
             state.deflateStreak = 0
-            state.correction = state.current > wanted ? state.current - wanted : 0
+            let above = state.current > wanted ? state.current - wanted : 0
+            state.correction = min(above, state.correction + state.episodeAdded)
+            state.episodeAdded = 0
             return
         }
-        guard state.correction > 0, settings.learnTicks > 0, state.sincePressure > 0,
-            state.sincePressure % settings.learnTicks == 0
+        let sinceDeflate = state.tick - (state.lastDeflateTick ?? 0)
+        guard state.correction > 0, settings.learnTicks > 0, sinceDeflate > 0,
+            sinceDeflate % settings.learnTicks == 0
         else {
             return
         }

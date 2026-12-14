@@ -71,6 +71,21 @@ struct BalloonRatchetTests {
         #expect(z3.state.current < 8500 * mib)
     }
 
+    @Test func longReclaimBurstsNoSizeRemovesStayBounded() {
+        // Four hours; every 20 minutes 12 ticks of 40 MiB direct reclaim, long enough to be
+        // answered at a proven level. The probes keep the correction from ratcheting up.
+        let bursts = { (tick: Int, guest: inout SimulatedGuest) in
+            if tick >= 150 && tick % 600 < 12 {
+                guest.steal += 40 * BalloonScenarios.mib / SimulatedGuest.page
+            }
+        }
+        let z3 = run(BalloonPolicyTests.node(), kernel: 450, ticks: 7200, before: bursts)
+        #expect(z3.deflateCount() >= 5)
+        #expect(z3.returnsToFull == 0)
+        #expect(z3.targets[3600...].allSatisfy { $0 < 9 * BalloonScenarios.gib })
+        #expect(z3.state.correction <= 512 * mib)
+    }
+
     @Test func realDemandAfterACorrectionIsAnswered() {
         let settings = BalloonPolicyTests.node()
         var sim = BalloonSimulation(guest: BalloonScenarios.node(kernel: 600), settings: settings)

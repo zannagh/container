@@ -64,6 +64,19 @@ struct BalloonCorrectionTests {
         #expect(BalloonCorrection.corrected(940 * mib, state, settings) == 1068 * mib)
     }
 
+    @Test func aDeflateWhileStillShrinkingLearnsOnlyWhatItAdded() {
+        let (settings, start) = settled()
+        var state = start
+        // Still 1060 MiB above the 940 MiB target, on the way down.
+        state.current = 2000 * mib
+        state.hold = 100
+        _ = feed(rising(3000, ticks: 3, after: 0), state: &state, settings: settings)
+        #expect(state.current == 2128 * mib)
+        _ = feed(Array(repeating: 9000, count: settings.verifyTicks), state: &state, settings: settings)
+        #expect(!state.episodeOpen)
+        #expect(state.correction == 128 * mib)
+    }
+
     @Test func aNewEpisodeStartsANewStreakAndTheHoldDoesNotGrow() {
         let (settings, start) = settled()
         var z3 = start
