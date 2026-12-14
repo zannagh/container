@@ -47,7 +47,7 @@ struct BalloonSimulation {
                 guest.target = target
                 state = BalloonPolicy.applied(target, ok: true, to: state, settings: settings)
             }
-            deflates.append(decision.reason == .burst)
+            deflates.append(decision.reason == .burst || decision.reason == .refault)
             thrash.append(guest.tick())
             targets.append(state.current)
         }
@@ -64,6 +64,22 @@ struct BalloonSimulation {
     /// How often the target went back to the full VM size from below.
     var returnsToFull: Int {
         zip(targets.dropLast(), targets.dropFirst()).filter { $0 < settings.vmSize && $1 == settings.vmSize }.count
+    }
+
+    /// Ticks in `range` where the guest thrashed.
+    func thrashCount(in range: Range<Int>) -> Int {
+        thrash[range].filter { $0 }.count
+    }
+
+    /// The release 3 (z3) rules expressed in today's settings: refaults are no signal at all,
+    /// no working set floor, and the correction is halved every `learnTicks` whatever happens.
+    static func z3(_ settings: BalloonSettings) -> BalloonSettings {
+        var s = settings
+        s.refaultPages = .max
+        s.refaultQuietPages = .max
+        s.workingSetMargin = nil
+        s.maxProbeBackoff = 0
+        return s
     }
 
     /// The release 1 (z1) rules expressed in today's settings: any single tick of direct
@@ -86,7 +102,7 @@ struct BalloonSimulation {
     /// nothing is learned. z2 also kept shrinks above the last level that ran short for
     /// 30 minutes; within a hold, as in the ratchet, that makes no difference.
     static func z2(_ settings: BalloonSettings) -> BalloonSettings {
-        var s = settings
+        var s = z3(settings)
         s.verifyTicks = 0
         s.persistTicks = 0
         return s

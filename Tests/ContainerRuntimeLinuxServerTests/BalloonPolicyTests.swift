@@ -29,7 +29,9 @@ struct BalloonPolicyTests {
 
     /// A 10 GiB Kubernetes node with the node defaults.
     static func node(vmSize: UInt64 = 10 * gib + 128 * mib) -> BalloonSettings {
-        BalloonSettings(vmSize: vmSize, floor: 2 * gib, headroom: gib, cacheKeep: 256 * mib, maxCache: gib, shrinkStep: 512 * mib)
+        var settings = BalloonSettings(vmSize: vmSize, floor: 2 * gib, headroom: gib, cacheKeep: 256 * mib, maxCache: gib, shrinkStep: 512 * mib)
+        settings.workingSetMargin = BalloonSettings.nodeWorkingSetMargin
+        return settings
     }
 
     /// anon/kernel + file cache, with a mapped part of the cache.

@@ -80,7 +80,8 @@ struct BalloonRatchetTests {
             }
         }
         let z3 = run(BalloonPolicyTests.node(), kernel: 450, ticks: 7200, before: bursts)
-        #expect(z3.deflateCount() >= 5)
+        // Probes a deflate answers back off, so there are fewer of them than bursts.
+        #expect(z3.deflateCount() >= 3)
         #expect(z3.returnsToFull == 0)
         #expect(z3.targets[3600...].allSatisfy { $0 < 9 * BalloonScenarios.gib })
         #expect(z3.state.correction <= 512 * mib)
@@ -98,10 +99,14 @@ struct BalloonRatchetTests {
                 guest.hot += 1000 * mib
             }
         }
-        #expect(sim.deflates[600..<615].contains(true))
-        #expect(sim.thrashCount(from: 600) <= 30)
-        #expect(sim.thrashCount(from: 900) == 0)
+        // Answered within 15 ticks: by a deflate, or by the working set floor as the active
+        // file list grows.
         let needed: UInt64 = (600 + 6400 + 2300 + 64) * mib
+        #expect(sim.targets[614] >= needed)
+        #expect(sim.thrashCount(from: 600) <= 30)
+        // The next probe (30 minutes after the last deflate) costs at most one short episode.
+        #expect(sim.thrashCount(in: 900..<1000) <= 20)
+        #expect(sim.thrashCount(from: 1000) == 0)
         #expect(sim.state.current >= needed)
         #expect(sim.returnsToFull == 0)
     }

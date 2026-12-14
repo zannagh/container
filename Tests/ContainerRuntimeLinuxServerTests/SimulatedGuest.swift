@@ -24,13 +24,17 @@
 ///   allocation path: direct reclaim. Deflating is immediate.
 /// - `memory.reclaim` drops page cache and counts as direct reclaim, as on kernels without
 ///   a separate proactive counter.
-/// - When the hot cache does not fit, the workload re-reads the missing part every tick,
-///   which steals it again: real pressure (thrash).
+/// - When the hot cache does not fit, the workload re-reads the missing part every tick
+///   (`workingset_refault_file`) and it is dropped again: real pressure (thrash). kswapd drops
+///   up to `kswapd` of it per tick in the background; only the rest is direct reclaim.
+///   With the default 0 all of it is direct reclaim.
+/// - Hot cache that a trim dropped is read again the next tick: refaults.
 /// - Otherwise the cache grows by `refill` per tick into free memory (kswapd, not direct).
 /// - When `anon` grows (a test may change it between ticks) and the cache no longer fits,
 ///   the allocation takes cold cache in its own path: direct reclaim, although nothing is short.
 ///
-/// Like the published guest agent, it reports neither `shmem` nor `file_mapped`.
+/// Like the published guest agent, it reports neither `shmem` nor `file_mapped`, and with
+/// `reportsActiveFile` off not `active_file` either (Apple's vminit 0.54.0).
 struct SimulatedGuest {
     static let page: UInt64 = 4096
 
@@ -44,6 +48,9 @@ struct SimulatedGuest {
     var inflateRate: UInt64 = 256 << 20
     var refill: UInt64 = 8 << 20
     var steal: UInt64 = 0
+    var refault: UInt64 = 0
+    var kswapd: UInt64 = 0
+    var reportsActiveFile = true
 
     init(vmSize: UInt64, kernel: UInt64, anon: UInt64, hot: UInt64, file: UInt64) {
         self.kernel = kernel
@@ -61,8 +68,9 @@ struct SimulatedGuest {
             usage: anon + file,
             file: file,
             inactiveFile: file - active,
-            activeFile: active,
-            pgstealDirect: steal
+            activeFile: reportsActiveFile ? active : 0,
+            pgstealDirect: steal,
+            refaultFile: refault
         )
     }
 
@@ -91,13 +99,18 @@ struct SimulatedGuest {
         }
         let room = size - minFree - kernel - anon
         if hot > room {
-            steal += (hot - room) / Self.page
+            let short = hot - room
+            refault += short / Self.page
+            steal += (short - min(short, kswapd)) / Self.page
             file = room
             return true
         }
         if file > room {
             steal += (file - room) / Self.page
             file = room
+        }
+        if file < hot {
+            refault += (hot - file) / Self.page
         }
         file = min(room, max(file, hot) + refill)
         return false

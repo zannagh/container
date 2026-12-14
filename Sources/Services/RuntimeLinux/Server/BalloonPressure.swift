@@ -27,6 +27,9 @@
 /// the current one included) before the balloon deflates, and at a level the guest was
 /// proven quiet at it must last `persistTicks` (see `BalloonCorrection`); the deflate is
 /// proportional to what was stolen and capped, and deflates are at least `deflateGapTicks` apart.
+///
+/// Refaults above their baseline count as pressure as well (see `BalloonRefault`): a tick is
+/// a pressure tick when either signal passes its threshold.
 enum BalloonPressure {
     static let pageSize: UInt64 = 4096
 
@@ -45,15 +48,21 @@ enum BalloonPressure {
             state.settleLeft -= 1
             if state.settleLeft == 0 {
                 state.ownSteal = 0
+                state.ownRefault = 0
             }
         }
         let excess = delta - own
         state.recentSteal.append(excess)
+        let refault = BalloonRefault.observe(sample, &state, settings)
         let kept = max(window(settings), 2 * settings.persistTicks)
         if state.recentSteal.count > kept {
             state.recentSteal.removeFirst(state.recentSteal.count - kept)
         }
-        state.sincePressure = excess > settings.directStealPages ? 0 : state.sincePressure + 1
+        if state.recentRefault.count > kept {
+            state.recentRefault.removeFirst(state.recentRefault.count - kept)
+        }
+        let pressure = excess > settings.directStealPages || refault > settings.refaultPages
+        state.sincePressure = pressure ? 0 : state.sincePressure + 1
         return excess
     }
 
@@ -61,16 +70,23 @@ enum BalloonPressure {
         max(1, settings.pressureWindow)
     }
 
-    /// Pressure ticks among the last `ticks` ticks.
+    /// Pressure ticks among the last `ticks` ticks: direct reclaim or refaults past their threshold.
     static func pressureTicks(in ticks: Int, _ state: BalloonState, _ settings: BalloonSettings) -> Int {
-        state.recentSteal.suffix(ticks).filter { $0 > settings.directStealPages }.count
+        zip(state.recentSteal.suffix(ticks), state.recentRefault.suffix(ticks))
+            .filter { $0 > settings.directStealPages || $1 > settings.refaultPages }.count
+    }
+
+    /// Refault-only pressure ticks among the last `ticks` ticks.
+    static func refaultTicks(in ticks: Int, _ state: BalloonState, _ settings: BalloonSettings) -> Int {
+        zip(state.recentSteal.suffix(ticks), state.recentRefault.suffix(ticks))
+            .filter { $0 <= settings.directStealPages && $1 > settings.refaultPages }.count
     }
 
     /// True when the current tick shows pressure, and enough of the window: `pressureTicks`
     /// of the last `pressureWindow` ticks, and at a proven level also `persistTicks` of the
     /// last `2 * persistTicks`. The last deflate must be at least `deflateGapTicks` ago.
     static func sustained(_ state: BalloonState, _ settings: BalloonSettings) -> Bool {
-        guard let last = state.recentSteal.last, last > settings.directStealPages,
+        guard pressureTicks(in: 1, state, settings) == 1,
             pressureTicks(in: window(settings), state, settings) >= max(1, settings.pressureTicks)
         else {
             return false
@@ -84,13 +100,21 @@ enum BalloonPressure {
         return true
     }
 
-    /// Deflates by twice the memory stolen in the window, between `minGrow` and `burstGrow`,
-    /// opens an episode and holds. The hold doubles for each deflate of the same episode that
-    /// follows the last one within `quietTicks`; a deflate never shortens a running hold.
+    /// Deflates by twice the memory stolen in the window and refaulted in its refault pressure
+    /// ticks, between `minGrow` and
+    /// `burstGrow`, opens an episode and holds. The hold doubles for each deflate of the same
+    /// episode that follows the last one within `quietTicks`; a deflate never shortens a running hold.
     static func deflate(wanted: UInt64, state: inout BalloonState, settings: BalloonSettings) -> BalloonDecision {
-        let stolen = state.recentSteal.suffix(window(settings)).reduce(0, +) * pageSize
-        let grow = min(settings.burstGrow, max(settings.minGrow, 2 * stolen))
+        let ticks = window(settings)
+        let refaulted = state.recentRefault.suffix(ticks).filter { $0 > settings.refaultPages }.reduce(0, +)
+        let pages = state.recentSteal.suffix(ticks).reduce(0, +) + refaulted
+        let grow = min(settings.burstGrow, max(settings.minGrow, 2 * pages * pageSize))
         let grown = min(settings.vmSize, BalloonPolicy.roundUpMiB(max(wanted, state.current + grow)))
+        let refault = 2 * refaultTicks(in: ticks, state, settings) > pressureTicks(in: ticks, state, settings)
+        if refault {
+            BalloonRefault.deflated(added: grown > state.current ? grown - state.current : 0, &state, settings)
+        }
+        BalloonCorrection.probeAnswered(&state, settings)
         if state.episodeOpen, let deflated = state.lastDeflateTick, state.tick - deflated <= settings.quietTicks {
             state.deflateStreak += 1
         } else {
@@ -105,9 +129,11 @@ enum BalloonPressure {
         state.hold = max(state.hold, holdTicks(streak: state.deflateStreak, settings))
         state.lowerSince = 0
         state.recentSteal.removeAll()
+        state.recentRefault.removeAll()
         state.ownSteal = 0
+        state.ownRefault = 0
         state.settleLeft = 0
-        return BalloonDecision(target: grown > state.current ? grown : nil, reason: .burst)
+        return BalloonDecision(target: grown > state.current ? grown : nil, reason: refault ? .refault : .burst)
     }
 
     /// `holdTicks` doubled once per deflate in the streak after the first, at most `maxHoldTicks`.
@@ -124,19 +150,25 @@ enum BalloonPressure {
 
     /// Charges the direct reclaim that `decision` will cause in the guest (the pages it
     /// reclaims and the pages a shrink takes, plus one threshold of slack) as the
-    /// controller's own for the next `settleTicks` ticks.
+    /// controller's own for the next `settleTicks` ticks. A shrink also charges the pages it
+    /// takes as refaults: the guest reading them back once is the controller's own doing.
+    /// Trims are not: they take only inactive cache, and reading that back is a real signal.
     static func charge(_ decision: BalloonDecision, _ state: inout BalloonState, _ settings: BalloonSettings) {
         guard settings.settleTicks > 0 else {
             return
         }
-        var bytes = decision.reclaimBytes ?? 0
+        var shrunk: UInt64 = 0
         if let target = decision.target, target < state.current {
-            bytes += state.current - target
+            shrunk = state.current - target
         }
+        let bytes = (decision.reclaimBytes ?? 0) + shrunk
         guard bytes > 0 else {
             return
         }
         state.ownSteal += bytes / pageSize + settings.directStealPages
+        if shrunk > 0 {
+            state.ownRefault = shrunk / pageSize
+        }
         state.settleLeft = settings.settleTicks
     }
 }
