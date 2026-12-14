@@ -104,9 +104,7 @@ struct BalloonRatchetTests {
         let needed: UInt64 = (600 + 6400 + 2300 + 64) * mib
         #expect(sim.targets[614] >= needed)
         #expect(sim.thrashCount(from: 600) <= 30)
-        // The next probe (30 minutes after the last deflate) costs at most one short episode.
-        #expect(sim.thrashCount(in: 900..<1000) <= 20)
-        #expect(sim.thrashCount(from: 1000) == 0)
+        #expect(sim.thrashCount(from: 900) == 0)
         #expect(sim.state.current >= needed)
         #expect(sim.returnsToFull == 0)
     }

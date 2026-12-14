@@ -56,6 +56,7 @@ struct BalloonState: Sendable, Equatable {
     var refaultAdded: UInt64 = 0
     /// Refaulted pages the controller's own reclaim and shrinks may still cause.
     var ownRefault: UInt64 = 0
+    var ownRefaultPerTick: UInt64 = 0
     /// The last probe of the correction, whether no deflate answered it yet, and how many
     /// probes in a row a deflate answered.
     var lastProbeTick: Int? = nil

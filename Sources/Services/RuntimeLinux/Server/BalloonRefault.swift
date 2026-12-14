@@ -21,12 +21,14 @@
 /// them again, over and over (thrash). `workingset_refault_file` counts exactly those reads.
 /// Refaults above `refaultPages` per tick count as pressure (see `BalloonPressure`); above
 /// `refaultQuietPages` they keep the controller from shrinking, trimming or probing the
-/// correction down. Pages the controller's own trims and shrinks dropped and the guest reads
-/// back within `settleTicks` are the controller's own, as with direct reclaim.
+/// correction down. Pages a shrink dropped and the guest reads back within `settleTicks` (at
+/// most a `settleTicks`-th of them per tick) are the controller's own, as with direct reclaim:
+/// no pressure, though they still keep it from shrinking further.
 ///
 /// A child cgroup at its own limit refaults at any balloon size. So refaults are measured
 /// above a baseline. After `maxRefaultDeflates` refault deflates the controller checks whether
-/// they helped: if the rate fell by a quarter it keeps answering; if not, the rate is not the
+/// they helped: if the rate fell by a quarter, or they added less room than two ticks of
+/// refaults, it keeps answering; if not, the rate is not the
 /// balloon's doing, it becomes the baseline, and what those deflates added is not learned into
 /// the correction. Refaults that run for `refaultSettleTicks` without pressure become the
 /// baseline as well. The baseline is the 90th percentile of the last `refaultQuietTicks`
@@ -41,7 +43,8 @@ enum BalloonRefault {
         if let previous, sample.refaultFile > previous {
             delta = sample.refaultFile - previous
         }
-        let own = min(delta, state.ownRefault)
+        let raw = delta
+        let own = min(delta, state.ownRefault, state.ownRefaultPerTick)
         state.ownRefault -= own
         delta -= own
         state.refaultHistory.append(delta)
@@ -52,7 +55,8 @@ enum BalloonRefault {
         state.refaultBaseline = min(state.refaultBaseline, state.refaultHistory.max() ?? 0)
         let excess = delta > state.refaultBaseline ? delta - state.refaultBaseline : 0
         state.recentRefault.append(excess)
-        if excess > settings.refaultQuietPages {
+        // The controller's own refaults are no pressure, but they still keep it from shrinking further.
+        if raw > state.refaultBaseline + settings.refaultQuietPages {
             state.sinceRefault = 0
             state.refaultRunTicks += 1
         } else {
@@ -80,19 +84,25 @@ enum BalloonRefault {
         return recent.reduce(0, +) / UInt64(max(1, recent.count))
     }
 
-    /// Whether to deflate for sustained pressure. Pressure with direct reclaim, or refault
-    /// pressure before `maxRefaultDeflates` refault deflates, is always answered. After them,
-    /// refaults that fell by a quarter since the first start a new round; refaults that did not
-    /// become the baseline, and the room those deflates added is not learned.
+    /// Whether to deflate for sustained pressure. Pressure that is mostly direct reclaim, or
+    /// refault pressure before `maxRefaultDeflates` refault deflates, is always answered. After
+    /// them, refaults that fell by a quarter since the first start a new round, and so do
+    /// refaults while the round added less room than two ticks of them (a loop over a set that
+    /// does not fit refaults all of it until all of it fits) and the VM has room left. Refaults that more room did not
+    /// lower become the baseline, and the room those deflates added is not learned.
     static func answer(_ state: inout BalloonState, _ settings: BalloonSettings) -> Bool {
         let ticks = BalloonPressure.window(settings)
         let steal = state.recentSteal.suffix(ticks).filter { $0 > settings.directStealPages }.count
-        guard steal == 0, state.refaultDeflates >= max(0, settings.maxRefaultDeflates) else {
+        guard 2 * steal <= ticks, state.refaultDeflates >= max(0, settings.maxRefaultDeflates) else {
             return true
         }
-        if rate(state, settings) * 4 < state.refaultReference * 3 {
+        let current = rate(state, settings)
+        if current * 4 < state.refaultReference * 3 {
             state.refaultDeflates = 0
             state.refaultAdded = 0
+            return true
+        }
+        if state.refaultAdded < 2 * current * BalloonPressure.pageSize, state.current < settings.vmSize {
             return true
         }
         state.episodeAdded -= min(state.episodeAdded, state.refaultAdded)

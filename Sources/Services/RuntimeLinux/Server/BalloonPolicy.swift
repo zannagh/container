@@ -143,6 +143,10 @@ enum BalloonPolicy {
         }
         if wanted > state.current {
             state.lowerSince = 0
+            if BalloonPressure.pressureTicks(in: BalloonPressure.window(settings), state, settings) > 0 {
+                // Growth that answers pressure counts like a deflate for the probe clock.
+                state.lastProbeTick = state.tick
+            }
             return BalloonDecision(target: wanted, reason: .grow)
         }
         if state.hold > 0 || BalloonRefault.running(state, settings) {

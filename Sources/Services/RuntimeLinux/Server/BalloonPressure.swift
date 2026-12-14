@@ -168,6 +168,7 @@ enum BalloonPressure {
         state.ownSteal += bytes / pageSize + settings.directStealPages
         if shrunk > 0 {
             state.ownRefault = shrunk / pageSize
+            state.ownRefaultPerTick = state.ownRefault / UInt64(settings.settleTicks)
         }
         state.settleLeft = settings.settleTicks
     }
