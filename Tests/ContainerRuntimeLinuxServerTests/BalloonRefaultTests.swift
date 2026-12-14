@@ -138,15 +138,33 @@ struct BalloonRefaultTests {
         let (settings, start) = settled()
         var state = start
         state.current = 1500 * mib
-        // The shrink to 940 MiB drops 560 MiB; the guest reads 400 MiB of it back over two ticks.
+        // The shrink to 940 MiB drops 560 MiB (143 360 pages): at most a tenth of it a tick
+        // is the controller's own.
         let shrink = feed(Array(repeating: 0, count: settings.shrinkTicks), state: &state, settings: settings)
         #expect(shrink.last?.reason == .shrink)
-        let after = feed([51_200, 51_200], state: &state, settings: settings)
-        #expect(after.allSatisfy { $0.reason != .refault })
-        #expect(!BalloonRefault.running(state, settings))
-        // Reading it again and again is not.
-        let thrash = feed(Array(repeating: 51_200, count: 3), state: &state, settings: settings)
+        #expect(state.ownRefaultPerTick == 14_336)
+        // The guest reads 10 000 pages a tick of it back: no pressure, but no further shrink either.
+        let after = feed(Array(repeating: 10_000, count: 5), state: &state, settings: settings)
+        #expect(after.allSatisfy { $0.reason == .hold })
+        #expect(BalloonRefault.running(state, settings))
+        // Reading 50 000 pages a tick is beyond what the shrink can explain.
+        let thrash = feed(Array(repeating: 50_000, count: 3), state: &state, settings: settings)
         #expect(thrash.last?.reason == .refault)
+    }
+
+    @Test func aLoopOverASetThatDoesNotFitIsAnsweredUntilItFits() {
+        let (settings, start) = settled()
+        var state = start
+        // 1100 MiB short and refaulting all of it every tick until the whole set fits: two
+        // deflates (1 GiB) do not lower the rate at all, yet the third makes it fit.
+        var decisions: [BalloonDecision] = []
+        for _ in 0..<60 {
+            let short = state.current >= 2040 * mib ? 0 : UInt64(1100 * 256)
+            decisions += feed([short], state: &state, settings: settings)
+        }
+        #expect(refaultDeflates(decisions) == 3)
+        #expect(state.current == settings.vmSize)
+        #expect(state.refaultBaseline == 0)
     }
 
     @Test func refaultsThatRunWithoutPressureSettleIntoTheBaseline() {
