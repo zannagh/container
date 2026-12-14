@@ -48,16 +48,26 @@ struct BalloonSettings: Sendable, Equatable {
     /// Ticks between two pressure deflates (10 s).
     var deflateGapTicks = 5
     /// Ticks without shrink or trim after a deflate (60 s); doubles for each deflate
-    /// that follows the previous one within `quietTicks`, up to `maxHoldTicks`.
+    /// of the same episode that follows the previous one within `quietTicks`, up to
+    /// `maxHoldTicks`. A deflate never shortens a running hold.
     var holdTicks = 30
     var maxHoldTicks = 450
     var quietTicks = 300
+    /// Ticks without pressure after a deflate that close the episode (30 s): the streak
+    /// ends and what the VM holds above the computed target becomes the correction.
+    /// 0 turns learning off.
+    var verifyTicks = 15
+    /// Once a correction was learned and the episode closed, pressure ticks among the last
+    /// `2 * persistTicks` needed before the next deflate (10 of 40 s): short bursts of direct
+    /// reclaim at a size the guest was quiet at are cold cache going, not a shortage.
+    var persistTicks = 10
     /// Ticks in which direct reclaim up to what the controller reclaimed or shrank
     /// counts as its own and not as pressure (20 s).
     var settleTicks = 10
-    /// Ticks for which a shrink stays above the level that last ran short (30 min).
+    /// Ticks without pressure after which the correction is halved, at least by `fineStep`
+    /// (30 min): a probe whether the guest still needs it.
     var learnTicks = 900
-    /// Smallest shrink step near the target when steps are capped.
+    /// Smallest shrink step near the target when steps are capped, and smallest probe step.
     var fineStep: UInt64 = 128 * mib
     /// Failed target changes in a row after which the controller turns itself off.
     var maxFailures = 3

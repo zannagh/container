@@ -87,6 +87,14 @@ actor BalloonController {
             }
             let sample = Self.sample(mem)
             let (decision, next) = BalloonPolicy.step(sample: sample, state: state, settings: settings)
+            if next.correction != state.correction {
+                log.info(
+                    "balloon: correction",
+                    metadata: [
+                        "fromMiB": "\(state.correction / mib)", "toMiB": "\(next.correction / mib)",
+                        "currentMiB": "\(next.current / mib)", "quietTicks": "\(next.sincePressure)",
+                    ])
+            }
             state = next
             state = await carryOut(decision, sample: sample, state: state, vm: vm, reclaimPath: reclaimPath)
         }
@@ -141,6 +149,7 @@ actor BalloonController {
                     "floorMiB": "\(BalloonPolicy.floor(sample) / mib)",
                     "allowanceMiB": "\(BalloonPolicy.allowance(sample, settings) / mib)",
                     "holdTicks": "\(state.hold)", "deflateStreak": "\(state.deflateStreak)",
+                    "correctionMiB": "\(state.correction / mib)",
                 ])
             return BalloonPolicy.applied(target, ok: true, to: state, settings: settings)
         } catch {

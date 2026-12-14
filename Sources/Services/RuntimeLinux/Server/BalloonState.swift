@@ -27,12 +27,16 @@ struct BalloonState: Sendable, Equatable {
     var settleLeft = 0
     /// Direct reclaim beyond the controller's own, per tick, newest last.
     var recentSteal: [UInt64] = []
+    /// Ticks since the last pressure tick.
+    var sincePressure = 0
     /// Tick of the last pressure deflate, and how many came close after each other.
     var lastDeflateTick: Int? = nil
     var deflateStreak = 0
-    /// The target that last ran short: shrinks stay above it until `learnedUntil`.
-    var learnedLow: UInt64 = 0
-    var learnedUntil = 0
+    /// True from a pressure deflate until the guest stayed quiet for `verifyTicks`.
+    var episodeOpen = false
+    /// What the guest needed above the computed target when it last went quiet after a
+    /// deflate: added to every target until the guest shows it can do with less.
+    var correction: UInt64 = 0
     var failures = 0
     var disabled = false
 
