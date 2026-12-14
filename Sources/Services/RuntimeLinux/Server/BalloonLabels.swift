@@ -82,6 +82,7 @@ enum BalloonLabels {
             interval: .seconds(seconds)
         )
         settings.workingSetMargin = isNode ? BalloonSettings.nodeWorkingSetMargin : nil
+        settings.refaultBudgetPages = isNode ? BalloonSettings.nodeRefaultBudgetPages : 0
         return settings
     }
 }

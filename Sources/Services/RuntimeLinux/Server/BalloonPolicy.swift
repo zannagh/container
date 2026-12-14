@@ -119,6 +119,7 @@ enum BalloonPolicy {
         }
         next.tick += 1
         let computed = max(target(sample, settings), workingSetFloor(sample, settings))
+        BalloonBudget.record(floor(sample), &next, settings)
         BalloonPressure.observe(sample, &next, settings)
         BalloonCorrection.update(wanted: computed, state: &next, settings: settings)
         let wanted = BalloonCorrection.corrected(computed, next, settings)
@@ -149,7 +150,15 @@ enum BalloonPolicy {
             }
             return BalloonDecision(target: wanted, reason: .grow)
         }
+        if let step = BalloonBudget.grow(wanted: wanted, state: &state, settings: settings) {
+            state.lowerSince = 0
+            state.lastResizeTick = state.tick
+            return step
+        }
         if state.hold > 0 || BalloonRefault.running(state, settings) {
+            if state.hold == 0, BalloonBudget.enabled(settings) {
+                BalloonBudget.settle(wanted: wanted, state: &state, settings: settings)
+            }
             state.lowerSince = 0
             return BalloonDecision(reason: .hold)
         }
@@ -180,8 +189,18 @@ enum BalloonPolicy {
         guard state.lowerSince >= settings.shrinkTicks else {
             return BalloonDecision.none
         }
+        // With a budget each step waits a full refault window, so the level shows what it cost.
+        if BalloonBudget.enabled(settings), state.tick - state.lastResizeTick < settings.refaultQuietTicks {
+            return BalloonDecision.none
+        }
         state.lowerSince = 0
-        let shrinkTo = state.current - shrinkStep(gap: state.current - goal, settings)
+        state.lastResizeTick = state.tick
+        state.lastShrinkTick = state.tick
+        var steps = settings
+        if BalloonBudget.enabled(settings), settings.budgetStep > 0 {
+            steps.shrinkStep = min(settings.shrinkStep == 0 ? settings.budgetStep : settings.shrinkStep, settings.budgetStep)
+        }
+        let shrinkTo = state.current - shrinkStep(gap: state.current - goal, steps)
         return BalloonDecision(
             reclaimBytes: reclaimAmount(sample, settings),
             compact: true,

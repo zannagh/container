@@ -34,6 +34,14 @@ struct BalloonPolicyTests {
         return settings
     }
 
+    /// The same node with the z5 refault budget, as `BalloonLabels` sets it for nodes. `node()`
+    /// keeps the z4 rules that the older scenario tests pin.
+    static func nodeZ5(vmSize: UInt64 = 10 * gib + 128 * mib) -> BalloonSettings {
+        var settings = node(vmSize: vmSize)
+        settings.refaultBudgetPages = BalloonSettings.nodeRefaultBudgetPages
+        return settings
+    }
+
     /// anon/kernel + file cache, with a mapped part of the cache.
     static func sample(nonCache: UInt64, file: UInt64 = 0, mapped: UInt64 = 0, shmem: UInt64 = 0, steal: UInt64 = 0) -> BalloonSample {
         BalloonSample(usage: nonCache + file, file: file, shmem: shmem, fileMapped: mapped, pgstealDirect: steal)

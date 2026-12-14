@@ -63,6 +63,10 @@ enum BalloonCorrection {
             state.episodeAdded = 0
             return
         }
+        if BalloonBudget.enabled(settings) {
+            BalloonBudget.probe(&state, settings)
+            return
+        }
         let since = state.tick - max(state.lastDeflateTick ?? 0, state.lastProbeTick ?? 0)
         guard state.correction > 0, settings.learnTicks > 0, since >= probeInterval(state, settings),
             !BalloonRefault.running(state, settings)
