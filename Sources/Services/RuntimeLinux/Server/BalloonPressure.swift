@@ -24,8 +24,9 @@
 /// reclaim for `settleTicks`, and only what goes beyond it counts.
 ///
 /// Pressure must also be sustained (`pressureTicks` of the last `pressureWindow` ticks,
-/// the current one included) before the balloon deflates; the deflate is proportional
-/// to what was stolen and capped, and deflates are at least `deflateGapTicks` apart.
+/// the current one included) before the balloon deflates, and at a level the guest was
+/// proven quiet at it must last `persistTicks` (see `BalloonCorrection`); the deflate is
+/// proportional to what was stolen and capped, and deflates are at least `deflateGapTicks` apart.
 enum BalloonPressure {
     static let pageSize: UInt64 = 4096
 
@@ -47,46 +48,57 @@ enum BalloonPressure {
             }
         }
         let excess = delta - own
-        let window = max(1, settings.pressureWindow)
         state.recentSteal.append(excess)
-        if state.recentSteal.count > window {
-            state.recentSteal.removeFirst(state.recentSteal.count - window)
+        let kept = max(window(settings), 2 * settings.persistTicks)
+        if state.recentSteal.count > kept {
+            state.recentSteal.removeFirst(state.recentSteal.count - kept)
         }
+        state.sincePressure = excess > settings.directStealPages ? 0 : state.sincePressure + 1
         return excess
     }
 
-    /// True when the current tick and enough of the window show pressure, and the last
-    /// deflate is at least `deflateGapTicks` ago.
+    static func window(_ settings: BalloonSettings) -> Int {
+        max(1, settings.pressureWindow)
+    }
+
+    /// Pressure ticks among the last `ticks` ticks.
+    static func pressureTicks(in ticks: Int, _ state: BalloonState, _ settings: BalloonSettings) -> Int {
+        state.recentSteal.suffix(ticks).filter { $0 > settings.directStealPages }.count
+    }
+
+    /// True when the current tick shows pressure, and enough of the window: `pressureTicks`
+    /// of the last `pressureWindow` ticks, and at a proven level also `persistTicks` of the
+    /// last `2 * persistTicks`. The last deflate must be at least `deflateGapTicks` ago.
     static func sustained(_ state: BalloonState, _ settings: BalloonSettings) -> Bool {
-        guard let last = state.recentSteal.last, last > settings.directStealPages else {
-            return false
-        }
-        let ticks = state.recentSteal.filter { $0 > settings.directStealPages }.count
-        guard ticks >= max(1, settings.pressureTicks) else {
+        guard let last = state.recentSteal.last, last > settings.directStealPages,
+            pressureTicks(in: window(settings), state, settings) >= max(1, settings.pressureTicks)
+        else {
             return false
         }
         if let deflated = state.lastDeflateTick, state.tick - deflated < settings.deflateGapTicks {
             return false
         }
+        if BalloonCorrection.proven(state), settings.persistTicks > 0 {
+            return pressureTicks(in: 2 * settings.persistTicks, state, settings) >= settings.persistTicks
+        }
         return true
     }
 
     /// Deflates by twice the memory stolen in the window, between `minGrow` and `burstGrow`,
-    /// then holds. The hold doubles for each deflate that follows the last one within
-    /// `quietTicks`, and the level that ran short is remembered so shrinks stay above it.
+    /// opens an episode and holds. The hold doubles for each deflate of the same episode that
+    /// follows the last one within `quietTicks`; a deflate never shortens a running hold.
     static func deflate(wanted: UInt64, state: inout BalloonState, settings: BalloonSettings) -> BalloonDecision {
-        let stolen = state.recentSteal.reduce(0, +) * pageSize
+        let stolen = state.recentSteal.suffix(window(settings)).reduce(0, +) * pageSize
         let grow = min(settings.burstGrow, max(settings.minGrow, 2 * stolen))
         let grown = min(settings.vmSize, BalloonPolicy.roundUpMiB(max(wanted, state.current + grow)))
-        if let deflated = state.lastDeflateTick, state.tick - deflated <= settings.quietTicks {
+        if state.episodeOpen, let deflated = state.lastDeflateTick, state.tick - deflated <= settings.quietTicks {
             state.deflateStreak += 1
         } else {
             state.deflateStreak = 1
         }
+        state.episodeOpen = true
         state.lastDeflateTick = state.tick
-        state.hold = holdTicks(streak: state.deflateStreak, settings)
-        state.learnedLow = state.current
-        state.learnedUntil = state.tick + settings.learnTicks
+        state.hold = max(state.hold, holdTicks(streak: state.deflateStreak, settings))
         state.lowerSince = 0
         state.recentSteal.removeAll()
         state.ownSteal = 0

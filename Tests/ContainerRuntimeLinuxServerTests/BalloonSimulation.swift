@@ -68,17 +68,27 @@ struct BalloonSimulation {
 
     /// The release 1 (z1) rules expressed in today's settings: any single tick of direct
     /// reclaim deflates by the full step at once, even during a hold; the controller's own
-    /// reclaim and shrinks count as pressure; fixed hold; no remembered level; no finer steps.
+    /// reclaim and shrinks count as pressure; fixed hold; nothing learned; no finer steps.
     static func z1(_ settings: BalloonSettings) -> BalloonSettings {
-        var s = settings
+        var s = z2(settings)
         s.pressureTicks = 1
         s.pressureWindow = 1
         s.minGrow = s.burstGrow
         s.deflateGapTicks = 0
         s.maxHoldTicks = s.holdTicks
         s.settleTicks = 0
-        s.learnTicks = 0
         s.fineStep = s.shrinkStep
+        return s
+    }
+
+    /// The release 2 (z2) rules expressed in today's settings: an episode never closes, so
+    /// the streak (and with it the hold) only ends after `quietTicks` without a deflate, and
+    /// nothing is learned. z2 also kept shrinks above the last level that ran short for
+    /// 30 minutes; within a hold, as in the ratchet, that makes no difference.
+    static func z2(_ settings: BalloonSettings) -> BalloonSettings {
+        var s = settings
+        s.verifyTicks = 0
+        s.persistTicks = 0
         return s
     }
 }

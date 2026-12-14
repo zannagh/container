@@ -40,7 +40,7 @@ struct BalloonOscillationTests {
         #expect(sim.thrashCount() == 0)
     }
 
-    @Test func z2RulesSettleOnAnIdleNode() {
+    @Test func z3RulesSettleOnAnIdleNode() {
         let settings = BalloonPolicyTests.node()
         var sim = BalloonSimulation(guest: idleNode(kernel: 400), settings: settings)
         sim.run(ticks: idleWindow)
@@ -60,7 +60,7 @@ struct BalloonOscillationTests {
         #expect(sim.returnsToFull >= 10)
     }
 
-    @Test func z2RulesLearnTheLevelThatRanShort() {
+    @Test func z3RulesLearnTheLevelThatRanShort() {
         var sim = BalloonSimulation(guest: idleNode(kernel: 700), settings: BalloonPolicyTests.node())
         sim.run(ticks: idleWindow)
         #expect(sim.deflateCount() <= 3)
@@ -73,7 +73,7 @@ struct BalloonOscillationTests {
         #expect(sim.state.current < needed + 512 * mib)
     }
 
-    @Test func z2RulesStillAnswerRealPressure() {
+    @Test func z3RulesStillAnswerRealPressure() {
         var sim = BalloonSimulation(guest: idleNode(kernel: 400), settings: BalloonPolicyTests.node())
         // After 10 minutes the hot cache grows by 1000 MiB.
         let extra = 1000 * mib
@@ -90,7 +90,7 @@ struct BalloonOscillationTests {
         #expect(sim.state.current >= needed)
     }
 
-    @Test func z2RulesSettleOnAnIdleService() {
+    @Test func z3RulesSettleOnAnIdleService() {
         let settings = BalloonPolicyTests.service()
         let guest = SimulatedGuest(vmSize: settings.vmSize, kernel: 100 * mib, anon: 300 * mib, hot: 200 * mib, file: 1200 * mib)
         var z1 = BalloonSimulation(guest: guest, settings: BalloonSimulation.z1(settings))

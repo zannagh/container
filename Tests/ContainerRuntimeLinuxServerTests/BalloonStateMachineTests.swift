@@ -101,13 +101,16 @@ struct BalloonStateMachineTests {
         #expect(held.allSatisfy { $0.target == nil && $0.reclaimBytes == nil })
         #expect(heldState.current == 1068 * mib)
 
-        // After the hold the balloon stays above the level that ran short...
+        // The guest went quiet at 1068 MiB: the 128 MiB above the target are the correction,
+        // and the balloon stays there after the hold...
         let (later, laterState) = BalloonPolicyTests.run(quiet, ticks: 10, state: heldState, settings: settings)
         #expect(!later.contains { $0.reason == .shrink })
         #expect(laterState.current == 1068 * mib)
+        #expect(laterState.correction == 128 * mib)
 
-        // ...until that level is forgotten.
+        // ...until a long quiet probes the correction down.
         let (_, endState) = BalloonPolicyTests.run(quiet, ticks: settings.learnTicks, state: laterState, settings: settings)
+        #expect(endState.correction == 0)
         #expect(endState.current == 940 * mib)
     }
 

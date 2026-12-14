@@ -27,6 +27,8 @@
 /// - When the hot cache does not fit, the workload re-reads the missing part every tick,
 ///   which steals it again: real pressure (thrash).
 /// - Otherwise the cache grows by `refill` per tick into free memory (kswapd, not direct).
+/// - When `anon` grows (a test may change it between ticks) and the cache no longer fits,
+///   the allocation takes cold cache in its own path: direct reclaim, although nothing is short.
 ///
 /// Like the published guest agent, it reports neither `shmem` nor `file_mapped`.
 struct SimulatedGuest {
@@ -92,6 +94,10 @@ struct SimulatedGuest {
             steal += (hot - room) / Self.page
             file = room
             return true
+        }
+        if file > room {
+            steal += (file - room) / Self.page
+            file = room
         }
         file = min(room, max(file, hot) + refill)
         return false

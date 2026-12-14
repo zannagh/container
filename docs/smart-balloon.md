@@ -22,9 +22,12 @@ clamped between the floor and the VM size, rounded up to 1 MiB.
 - **Grow at once** when the target rises.
 - **Deflate for sustained pressure only.** Direct reclaim in the guest (`pgsteal_direct`) means it is short of memory, but the controller's own actions cause it too: `memory.reclaim` counts as direct reclaim, and inflating the balloon makes the guest reclaim page cache in the allocation path. So every reclaim and shrink is charged as the controller's own for 20 s, and only direct reclaim beyond that counts. The balloon deflates when more than 10 MiB per tick went on 3 of the last 5 ticks, the current one included.
 - **Deflate in proportion, capped.** The deflate is twice the memory stolen in that window, at least 128 MiB and at most 512 MiB, and deflates are at least 10 s apart.
-- **Hold after a deflate**: no shrink and no trim for 60 s. The hold doubles for each deflate that follows the previous one within 10 minutes, up to 15 minutes. For 30 minutes, shrinks stay at least 128 MiB above the level that ran short.
+- **Hold after a deflate**: no shrink and no trim for 60 s. The hold doubles for each deflate of the same episode that follows the previous one within 10 minutes, up to 15 minutes. A deflate never shortens a running hold.
+- **Learn what the formula misses.** The formula cannot see all of the guest's idle working set: kernel memory outside the container cgroup, and shmem while the guest agent reports none. A deflate opens an episode. Once the guest goes 30 s without pressure, the episode closes: the streak (and with it the hold doubling) ends, and what the VM then holds above the computed target becomes the *correction*, added to every later target. The target therefore still follows usage up and down.
+- **Pressure at a proven level must persist.** Once a correction was learned, short bursts of direct reclaim at that level are the guest dropping cold cache for an allocation, not a shortage. The next deflate needs pressure on 10 of the last 20 ticks.
+- **Probe the correction down.** After 30 minutes without pressure the correction is halved (at least by 128 MiB). If that was too low, one deflate brings it back.
 - **Shrink after the lower target held for 3 ticks.** Before shrinking, the controller asks the guest to reclaim page cache (`memory.reclaim` on the container cgroup) and to compact memory, then sets the target. Kubernetes nodes shrink by at most 512 MiB per step; near the target the step halves, down to 128 MiB.
-- Every 5th steady tick it trims page cache above the allowance, at most a quarter of the cache per step.
+- Every 5th steady tick it trims page cache above the allowance, at most a quarter of the cache per step and, when the agent reports the LRU lists, no more than the inactive file cache. Trimming active cache would make the guest read it again, and that would pass as the controller's own reclaim.
 - After 3 failed target changes in a row the controller turns itself off for that container.
 
 The guest agent of the published `vminit` image does not report `shmem` and `file_mapped` yet. Until it does, shmem counts as zero (the headroom absorbs it) and the mapped part of the cache is estimated as half the active file cache.
@@ -73,7 +76,7 @@ container run -d -m 4g -l fork.balloon.headroom-mib=512 my-image
 
 ## Watching it
 
-The runtime helper logs every target change with its reason (`grow`, `burst` for a pressure deflate, `shrink`), the sizes it used and the allowance:
+The runtime helper logs every target change with its reason (`grow`, `burst` for a pressure deflate, `shrink`), the sizes it used, the allowance and the correction, and a `balloon: correction` line whenever the correction is learned or probed down:
 
 ```sh
 container system logs --follow | grep balloon

@@ -25,7 +25,8 @@
 /// guest drop it, so cache cannot ratchet the target up to the full VM. File refaults are
 /// ignored (re-reads are cheap on Virtualization.framework). Sustained direct reclaim in the
 /// guest beyond what the controller caused itself means it is short of memory: deflate in
-/// proportion and hold (see `BalloonPressure`).
+/// proportion and hold (see `BalloonPressure`). What the guest then needs above the target
+/// is learned and added to later targets (see `BalloonCorrection`).
 enum BalloonPolicy {
     static let mib: UInt64 = 1 << 20
 
@@ -71,14 +72,23 @@ enum BalloonPolicy {
     }
 
     /// Bytes of page cache to ask the guest to reclaim, or nil when the cache already fits.
-    /// Takes at most a quarter of the reclaimable cache per step (at least 64 MiB).
+    /// Takes at most a quarter of the reclaimable cache per step (at least 64 MiB), and when
+    /// the agent reports the LRU lists, no more than the inactive list: trimming active cache
+    /// makes the guest read it again, and that direct reclaim would pass as the controller's own.
     static func reclaimAmount(_ sample: BalloonSample, _ settings: BalloonSettings) -> UInt64? {
         let reclaimable = sample.file > sample.shmem ? sample.file - sample.shmem : 0
         let keep = allowance(sample, settings)
         guard reclaimable > keep + settings.deadband else {
             return nil
         }
-        let amount = roundDownMiB(min(reclaimable - keep, max(64 * mib, reclaimable / 4)))
+        var excess = reclaimable - keep
+        if sample.activeFile > 0 || sample.inactiveFile > 0 {
+            excess = min(excess, sample.inactiveFile)
+            guard excess > settings.deadband else {
+                return nil
+            }
+        }
+        let amount = roundDownMiB(min(excess, max(64 * mib, reclaimable / 4)))
         return amount > 0 ? amount : nil
     }
 
@@ -95,8 +105,10 @@ enum BalloonPolicy {
             return (.none, next)
         }
         next.tick += 1
-        let wanted = target(sample, settings)
+        let computed = target(sample, settings)
         BalloonPressure.observe(sample, &next, settings)
+        BalloonCorrection.update(wanted: computed, state: &next, settings: settings)
+        let wanted = BalloonCorrection.corrected(computed, next, settings)
         let decision = decide(sample: sample, wanted: wanted, state: &next, settings: settings)
         BalloonPressure.charge(decision, &next, settings)
         return (decision, next)
@@ -134,18 +146,13 @@ enum BalloonPolicy {
     }
 
     /// The shrink once a lower target held for `shrinkTicks`, `.none` while it waits, or nil
-    /// when there is nothing to shrink. While a level that ran short is remembered, shrinks
-    /// stay `fineStep` above it. Capped steps halve the distance near the goal, at least `fineStep`.
+    /// when there is nothing to shrink. Capped steps halve the distance near the goal, at least `fineStep`.
     private static func shrink(
         sample: BalloonSample,
-        wanted: UInt64,
+        wanted goal: UInt64,
         state: inout BalloonState,
         settings: BalloonSettings
     ) -> BalloonDecision? {
-        var goal = wanted
-        if state.tick < state.learnedUntil {
-            goal = max(goal, state.learnedLow + settings.fineStep)
-        }
         guard state.current > goal, state.current - goal > settings.deadband else {
             state.lowerSince = 0
             return nil
