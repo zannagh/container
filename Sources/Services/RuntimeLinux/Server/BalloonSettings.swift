@@ -64,8 +64,8 @@ struct BalloonSettings: Sendable, Equatable {
     /// Ticks in which direct reclaim up to what the controller reclaimed or shrank
     /// counts as its own and not as pressure (20 s).
     var settleTicks = 10
-    /// Ticks without pressure after which the correction is halved, at least by `fineStep`
-    /// (30 min): a probe whether the guest still needs it.
+    /// Ticks after the last deflate at which, and every this many ticks after which, the
+    /// correction is halved, at least by `fineStep` (30 min): a probe whether the guest still needs it.
     var learnTicks = 900
     /// Smallest shrink step near the target when steps are capped, and smallest probe step.
     var fineStep: UInt64 = 128 * mib

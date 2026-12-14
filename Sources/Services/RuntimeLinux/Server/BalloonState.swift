@@ -37,6 +37,8 @@ struct BalloonState: Sendable, Equatable {
     /// What the guest needed above the computed target when it last went quiet after a
     /// deflate: added to every target until the guest shows it can do with less.
     var correction: UInt64 = 0
+    /// What the deflates of the open episode added to the target.
+    var episodeAdded: UInt64 = 0
     var failures = 0
     var disabled = false
 

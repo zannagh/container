@@ -96,6 +96,10 @@ enum BalloonPressure {
         } else {
             state.deflateStreak = 1
         }
+        if !state.episodeOpen {
+            state.episodeAdded = 0
+        }
+        state.episodeAdded += grown > state.current ? grown - state.current : 0
         state.episodeOpen = true
         state.lastDeflateTick = state.tick
         state.hold = max(state.hold, holdTicks(streak: state.deflateStreak, settings))
