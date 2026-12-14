@@ -20,8 +20,10 @@ clamped between the floor and the VM size, rounded up to 1 MiB.
 
 - **Page cache above the allowance does not count.** Shrinking the balloon makes the guest drop it. Re-reads from the VM disk are cheap, so file refaults are ignored.
 - **Grow at once** when the target rises.
-- **Grow by 512 MiB and hold for 60 s** when the guest reclaims memory in the allocation path (`pgsteal_direct` rose by more than 10 MiB in one tick): it is short of memory right now.
-- **Shrink after the lower target held for 3 ticks.** Before shrinking, the controller asks the guest to reclaim page cache (`memory.reclaim` on the container cgroup) and to compact memory, then sets the target. Kubernetes nodes shrink by at most 512 MiB per step.
+- **Deflate for sustained pressure only.** Direct reclaim in the guest (`pgsteal_direct`) means it is short of memory, but the controller's own actions cause it too: `memory.reclaim` counts as direct reclaim, and inflating the balloon makes the guest reclaim page cache in the allocation path. So every reclaim and shrink is charged as the controller's own for 20 s, and only direct reclaim beyond that counts. The balloon deflates when more than 10 MiB per tick went on 3 of the last 5 ticks, the current one included.
+- **Deflate in proportion, capped.** The deflate is twice the memory stolen in that window, at least 128 MiB and at most 512 MiB, and deflates are at least 10 s apart.
+- **Hold after a deflate**: no shrink and no trim for 60 s. The hold doubles for each deflate that follows the previous one within 10 minutes, up to 15 minutes. For 30 minutes, shrinks stay at least 128 MiB above the level that ran short.
+- **Shrink after the lower target held for 3 ticks.** Before shrinking, the controller asks the guest to reclaim page cache (`memory.reclaim` on the container cgroup) and to compact memory, then sets the target. Kubernetes nodes shrink by at most 512 MiB per step; near the target the step halves, down to 128 MiB.
 - Every 5th steady tick it trims page cache above the allowance, at most a quarter of the cache per step.
 - After 3 failed target changes in a row the controller turns itself off for that container.
 
@@ -71,7 +73,7 @@ container run -d -m 4g -l fork.balloon.headroom-mib=512 my-image
 
 ## Watching it
 
-The runtime helper logs every target change with its reason (`grow`, `burst`, `shrink`), the sizes it used and the allowance:
+The runtime helper logs every target change with its reason (`grow`, `burst` for a pressure deflate, `shrink`), the sizes it used and the allowance:
 
 ```sh
 container system logs --follow | grep balloon

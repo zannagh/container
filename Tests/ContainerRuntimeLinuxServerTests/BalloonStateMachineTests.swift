@@ -69,28 +69,46 @@ struct BalloonStateMachineTests {
         #expect(end.current == 980 * mib)
     }
 
-    @Test func directReclaimGrowsByBurstAndHolds() {
+    /// Ticks whose direct reclaim rises by `pages` each, starting above `base`.
+    func stealing(_ pages: UInt64, ticks: Int, base: UInt64, nonCache: UInt64 = 300) -> [BalloonSample] {
+        (1...ticks).map {
+            BalloonPolicyTests.sample(nonCache: nonCache * mib, file: 1200 * mib, mapped: 40 * mib, steal: base + UInt64($0) * pages)
+        }
+    }
+
+    @Test func sustainedDirectReclaimDeflatesAndHolds() {
         let settings = BalloonPolicyTests.service()
         var state = BalloonState(vmSize: settings.vmSize)
         state.current = 940 * mib
         state.lastPgstealDirect = 1000
-        let s = BalloonPolicyTests.sample(nonCache: 300 * mib, file: 1200 * mib, mapped: 40 * mib, steal: 1000 + 2561)
-        let (decision, next) = BalloonPolicy.step(sample: s, state: state, settings: settings)
-        #expect(decision.reason == .burst)
-        #expect(decision.target == (940 + 512) * mib)
-        #expect(next.hold == settings.holdTicks)
-        let afterBurst = BalloonPolicy.applied(decision.target!, ok: true, to: next, settings: settings)
+        var decisions: [BalloonDecision] = []
+        for s in stealing(2561, ticks: 3, base: 1000) {
+            let (decision, next) = BalloonPolicy.step(sample: s, state: state, settings: settings)
+            decisions.append(decision)
+            state = next
+        }
+        // One or two ticks of pressure are not enough; the third deflates by the smallest step.
+        #expect(decisions[0].reason != .burst)
+        #expect(decisions[1].reason != .burst)
+        #expect(decisions[2].reason == .burst)
+        #expect(decisions[2].target == (940 + 128) * mib)
+        #expect(state.hold == settings.holdTicks)
+        let afterBurst = BalloonPolicy.applied(decisions[2].target!, ok: true, to: state, settings: settings)
 
         // No shrink and no trim while holding, although the target is lower.
-        let quiet = BalloonPolicyTests.sample(nonCache: 300 * mib, file: 1200 * mib, mapped: 40 * mib, steal: 1000 + 2561)
+        let quiet = BalloonPolicyTests.sample(nonCache: 300 * mib, file: 1200 * mib, mapped: 40 * mib, steal: 1000 + 3 * 2561)
         let (held, heldState) = BalloonPolicyTests.run(quiet, ticks: settings.holdTicks - 1, state: afterBurst, settings: settings)
         #expect(held.allSatisfy { $0.target == nil && $0.reclaimBytes == nil })
-        #expect(heldState.current == 1452 * mib)
+        #expect(heldState.current == 1068 * mib)
 
-        // After the hold the usual three-tick shrink applies.
-        let (later, laterState) = BalloonPolicyTests.run(quiet, ticks: 4, state: heldState, settings: settings)
-        #expect(later.contains { $0.reason == .shrink })
-        #expect(laterState.current == 940 * mib)
+        // After the hold the balloon stays above the level that ran short...
+        let (later, laterState) = BalloonPolicyTests.run(quiet, ticks: 10, state: heldState, settings: settings)
+        #expect(!later.contains { $0.reason == .shrink })
+        #expect(laterState.current == 1068 * mib)
+
+        // ...until that level is forgotten.
+        let (_, endState) = BalloonPolicyTests.run(quiet, ticks: settings.learnTicks, state: laterState, settings: settings)
+        #expect(endState.current == 940 * mib)
     }
 
     @Test func smallDirectReclaimIsIgnored() {
@@ -109,9 +127,14 @@ struct BalloonStateMachineTests {
         var state = BalloonState(vmSize: settings.vmSize)
         state.current = settings.vmSize - 100 * mib
         state.lastPgstealDirect = 0
-        let s = BalloonPolicyTests.sample(nonCache: 300 * mib, steal: 10_000)
-        let (decision, _) = BalloonPolicy.step(sample: s, state: state, settings: settings)
-        #expect(decision.target == settings.vmSize)
+        var last = BalloonDecision.none
+        for s in stealing(10_000, ticks: 3, base: 0) {
+            let (decision, next) = BalloonPolicy.step(sample: s, state: state, settings: settings)
+            last = decision
+            state = next
+        }
+        #expect(last.reason == .burst)
+        #expect(last.target == settings.vmSize)
     }
 
     @Test func nodeShrinksInCappedSteps() {

@@ -22,6 +22,17 @@ struct BalloonState: Sendable, Equatable {
     var hold = 0
     var tick = 0
     var lastPgstealDirect: UInt64? = nil
+    /// Direct-reclaim pages the controller's own reclaim and shrinks may still cause.
+    var ownSteal: UInt64 = 0
+    var settleLeft = 0
+    /// Direct reclaim beyond the controller's own, per tick, newest last.
+    var recentSteal: [UInt64] = []
+    /// Tick of the last pressure deflate, and how many came close after each other.
+    var lastDeflateTick: Int? = nil
+    var deflateStreak = 0
+    /// The target that last ran short: shrinks stay above it until `learnedUntil`.
+    var learnedLow: UInt64 = 0
+    var learnedUntil = 0
     var failures = 0
     var disabled = false
 

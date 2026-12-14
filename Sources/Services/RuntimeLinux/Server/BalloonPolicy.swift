@@ -23,8 +23,9 @@
 ///
 /// Page cache above the allowance is left out on purpose: shrinking the balloon makes the
 /// guest drop it, so cache cannot ratchet the target up to the full VM. File refaults are
-/// ignored (re-reads are cheap on Virtualization.framework). Direct reclaim in the guest
-/// (`pgsteal_direct`) means it is short of memory right now: grow at once and hold.
+/// ignored (re-reads are cheap on Virtualization.framework). Sustained direct reclaim in the
+/// guest beyond what the controller caused itself means it is short of memory: deflate in
+/// proportion and hold (see `BalloonPressure`).
 enum BalloonPolicy {
     static let mib: UInt64 = 1 << 20
 
@@ -95,66 +96,84 @@ enum BalloonPolicy {
         }
         next.tick += 1
         let wanted = target(sample, settings)
-
-        if let burst = burst(sample: sample, wanted: wanted, state: &next, settings: settings) {
-            return (burst, next)
-        }
-        if next.hold > 0 {
-            next.hold -= 1
-        }
-        if wanted > next.current {
-            next.lowerSince = 0
-            return (BalloonDecision(target: wanted, reason: .grow), next)
-        }
-        if next.hold > 0 {
-            next.lowerSince = 0
-            return (BalloonDecision(reason: .hold), next)
-        }
-        if next.current - wanted > settings.deadband {
-            next.lowerSince += 1
-            guard next.lowerSince >= settings.shrinkTicks else {
-                return (.none, next)
-            }
-            next.lowerSince = 0
-            var shrinkTo = wanted
-            if settings.shrinkStep > 0, next.current - wanted > settings.shrinkStep {
-                shrinkTo = next.current - settings.shrinkStep
-            }
-            let decision = BalloonDecision(
-                reclaimBytes: reclaimAmount(sample, settings),
-                compact: true,
-                target: shrinkTo,
-                reason: .shrink
-            )
-            return (decision, next)
-        }
-        next.lowerSince = 0
-        if settings.reclaimEveryTicks > 0, next.tick % settings.reclaimEveryTicks == 0,
-            let amount = reclaimAmount(sample, settings)
-        {
-            return (BalloonDecision(reclaimBytes: amount, reason: .trim), next)
-        }
-        return (.none, next)
+        BalloonPressure.observe(sample, &next, settings)
+        let decision = decide(sample: sample, wanted: wanted, state: &next, settings: settings)
+        BalloonPressure.charge(decision, &next, settings)
+        return (decision, next)
     }
 
-    /// Direct reclaim since the last tick above the threshold: grow by `burstGrow` and hold.
-    private static func burst(
+    private static func decide(
+        sample: BalloonSample,
+        wanted: UInt64,
+        state: inout BalloonState,
+        settings: BalloonSettings
+    ) -> BalloonDecision {
+        if BalloonPressure.sustained(state, settings) {
+            return BalloonPressure.deflate(wanted: wanted, state: &state, settings: settings)
+        }
+        if state.hold > 0 {
+            state.hold -= 1
+        }
+        if wanted > state.current {
+            state.lowerSince = 0
+            return BalloonDecision(target: wanted, reason: .grow)
+        }
+        if state.hold > 0 {
+            state.lowerSince = 0
+            return BalloonDecision(reason: .hold)
+        }
+        if let shrink = shrink(sample: sample, wanted: wanted, state: &state, settings: settings) {
+            return shrink
+        }
+        if settings.reclaimEveryTicks > 0, state.tick % settings.reclaimEveryTicks == 0,
+            let amount = reclaimAmount(sample, settings)
+        {
+            return BalloonDecision(reclaimBytes: amount, reason: .trim)
+        }
+        return .none
+    }
+
+    /// The shrink once a lower target held for `shrinkTicks`, `.none` while it waits, or nil
+    /// when there is nothing to shrink. While a level that ran short is remembered, shrinks
+    /// stay `fineStep` above it. Capped steps halve the distance near the goal, at least `fineStep`.
+    private static func shrink(
         sample: BalloonSample,
         wanted: UInt64,
         state: inout BalloonState,
         settings: BalloonSettings
     ) -> BalloonDecision? {
-        let previous = state.lastPgstealDirect
-        state.lastPgstealDirect = sample.pgstealDirect
-        guard let previous, sample.pgstealDirect > previous,
-            sample.pgstealDirect - previous > settings.directStealPages
-        else {
+        var goal = wanted
+        if state.tick < state.learnedUntil {
+            goal = max(goal, state.learnedLow + settings.fineStep)
+        }
+        guard state.current > goal, state.current - goal > settings.deadband else {
+            state.lowerSince = 0
             return nil
         }
-        let grown = min(settings.vmSize, roundUpMiB(max(wanted, state.current + settings.burstGrow)))
-        state.hold = settings.holdTicks
+        state.lowerSince += 1
+        guard state.lowerSince >= settings.shrinkTicks else {
+            return BalloonDecision.none
+        }
         state.lowerSince = 0
-        return BalloonDecision(target: grown > state.current ? grown : nil, reason: .burst)
+        let shrinkTo = state.current - shrinkStep(gap: state.current - goal, settings)
+        return BalloonDecision(
+            reclaimBytes: reclaimAmount(sample, settings),
+            compact: true,
+            target: shrinkTo,
+            reason: .shrink
+        )
+    }
+
+    /// How far one shrink goes for a distance `gap` above the goal.
+    static func shrinkStep(gap: UInt64, _ settings: BalloonSettings) -> UInt64 {
+        guard settings.shrinkStep > 0 else {
+            return gap
+        }
+        let step = min(settings.shrinkStep, max(settings.fineStep, roundDownMiB(gap / 2)))
+        if step >= gap || gap - step <= settings.deadband {
+            return gap
+        }
+        return step
     }
 
     /// Records whether the VM accepted `target`. After `maxFailures` failures in a row the

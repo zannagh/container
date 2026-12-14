@@ -19,6 +19,7 @@ struct BalloonDecision: Sendable, Equatable {
     enum Reason: String, Sendable {
         case none
         case grow
+        /// Sustained direct reclaim the controller did not cause: deflate in proportion.
         case burst
         case hold
         case shrink

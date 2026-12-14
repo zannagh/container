@@ -140,6 +140,7 @@ actor BalloonController {
                     "usageMiB": "\(sample.usage / mib)", "fileMiB": "\(sample.file / mib)",
                     "floorMiB": "\(BalloonPolicy.floor(sample) / mib)",
                     "allowanceMiB": "\(BalloonPolicy.allowance(sample, settings) / mib)",
+                    "holdTicks": "\(state.hold)", "deflateStreak": "\(state.deflateStreak)",
                 ])
             return BalloonPolicy.applied(target, ok: true, to: state, settings: settings)
         } catch {
