@@ -35,6 +35,10 @@ final public class BalloonConfig: Codable, Sendable {
     /// 0 means no cap on how much one shrink step may take.
     public static let defaultShrinkStepMiB: UInt64 = 0
     public static let defaultNodeShrinkStepMiB: UInt64 = 512
+    /// Idle page cache refaults per controller tick a node accepts as the price of its size.
+    public static let defaultNodeRefaultBudgetMiB: UInt64 = 96
+    /// 0 means the controller sizes nodes; see `nodeFixedTargetMiB`.
+    public static let defaultNodeFixedTargetMiB: UInt64 = 0
 
     /// Turns the controller off for every container when false.
     public let enabled: Bool
@@ -56,6 +60,12 @@ final public class BalloonConfig: Codable, Sendable {
     public let shrinkStepMiB: UInt64
     /// Largest single shrink step for a Kubernetes node (0: no cap).
     public let nodeShrinkStepMiB: UInt64
+    /// Idle refaults per tick (MiB, mean over 2 minutes) a Kubernetes node accepts before it
+    /// grows; 0 turns the budget off (the z4 refault baseline rules).
+    public let nodeRefaultBudgetMiB: UInt64
+    /// Test only: pins every Kubernetes node's balloon to this target (MiB) once and never moves
+    /// it, so a run can measure a fixed size. 0 (the default) lets the controller size nodes.
+    public let nodeFixedTargetMiB: UInt64
 
     public init(
         enabled: Bool = defaultEnabled,
@@ -67,7 +77,9 @@ final public class BalloonConfig: Codable, Sendable {
         cacheKeepMiB: UInt64 = defaultCacheKeepMiB,
         maxCacheMiB: UInt64 = defaultMaxCacheMiB,
         shrinkStepMiB: UInt64 = defaultShrinkStepMiB,
-        nodeShrinkStepMiB: UInt64 = defaultNodeShrinkStepMiB
+        nodeShrinkStepMiB: UInt64 = defaultNodeShrinkStepMiB,
+        nodeRefaultBudgetMiB: UInt64 = defaultNodeRefaultBudgetMiB,
+        nodeFixedTargetMiB: UInt64 = defaultNodeFixedTargetMiB
     ) {
         self.enabled = enabled
         self.intervalSeconds = intervalSeconds
@@ -79,6 +91,8 @@ final public class BalloonConfig: Codable, Sendable {
         self.maxCacheMiB = maxCacheMiB
         self.shrinkStepMiB = shrinkStepMiB
         self.nodeShrinkStepMiB = nodeShrinkStepMiB
+        self.nodeRefaultBudgetMiB = nodeRefaultBudgetMiB
+        self.nodeFixedTargetMiB = nodeFixedTargetMiB
     }
 
     public init(from decoder: any Decoder) throws {
@@ -93,6 +107,8 @@ final public class BalloonConfig: Codable, Sendable {
         self.maxCacheMiB = try Self.mib(c, .maxCacheMiB) ?? Self.defaultMaxCacheMiB
         self.shrinkStepMiB = try Self.mib(c, .shrinkStepMiB) ?? Self.defaultShrinkStepMiB
         self.nodeShrinkStepMiB = try Self.mib(c, .nodeShrinkStepMiB) ?? Self.defaultNodeShrinkStepMiB
+        self.nodeRefaultBudgetMiB = try Self.mib(c, .nodeRefaultBudgetMiB) ?? Self.defaultNodeRefaultBudgetMiB
+        self.nodeFixedTargetMiB = try Self.mib(c, .nodeFixedTargetMiB) ?? Self.defaultNodeFixedTargetMiB
     }
 
     /// The config decoder reads integers as `Int`; negative values count as 0.

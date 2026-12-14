@@ -37,6 +37,8 @@ struct BalloonConfigTests {
             #expect(config.balloon.maxCacheMiB == 1024)
             #expect(config.balloon.shrinkStepMiB == 0)
             #expect(config.balloon.nodeShrinkStepMiB == 512)
+            #expect(config.balloon.nodeRefaultBudgetMiB == 96)
+            #expect(config.balloon.nodeFixedTargetMiB == 0)
         }
     }
 
@@ -50,6 +52,8 @@ struct BalloonConfigTests {
                 nodeHeadroomMiB = 1536
                 nodeFloorMiB = 3072
                 cacheKeepMiB = 128
+                nodeRefaultBudgetMiB = 128
+                nodeFixedTargetMiB = 9216
                 """
             let file = tempDir.appending("balloon.toml")
             try toml.write(to: URL(filePath: file.string), atomically: true, encoding: .utf8)
@@ -61,6 +65,8 @@ struct BalloonConfigTests {
             #expect(config.balloon.nodeFloorMiB == 3072)
             #expect(config.balloon.cacheKeepMiB == 128)
             #expect(config.balloon.maxCacheMiB == 1024)
+            #expect(config.balloon.nodeRefaultBudgetMiB == 128)
+            #expect(config.balloon.nodeFixedTargetMiB == 9216)
         }
     }
 }

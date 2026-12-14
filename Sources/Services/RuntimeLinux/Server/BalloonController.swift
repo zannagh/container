@@ -67,6 +67,10 @@ actor BalloonController {
             log.info("balloon: no VZ instance, controller off")
             return
         }
+        if let fixed = settings.fixedTarget {
+            await runFixed(vm: vm, target: fixed)
+            return
+        }
         let mib = BalloonSettings.mib
         let reclaimPath = "/sys/fs/cgroup/container/\(container.id)/memory.reclaim"
         var state = BalloonState(vmSize: settings.vmSize)
