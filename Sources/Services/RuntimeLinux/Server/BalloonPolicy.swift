@@ -22,10 +22,11 @@
 /// clamped between the class floor and the VM size.
 ///
 /// Page cache above the allowance is left out on purpose: shrinking the balloon makes the
-/// guest drop it, so cache cannot ratchet the target up to the full VM. File refaults are
-/// ignored (re-reads are cheap on Virtualization.framework). Sustained direct reclaim in the
-/// guest beyond what the controller caused itself means it is short of memory: deflate in
-/// proportion and hold (see `BalloonPressure`). What the guest then needs above the target
+/// guest drop it, so cache cannot ratchet the target up to the full VM. The active file list
+/// is the exception: the target never goes below it (`workingSetFloor`), since the guest
+/// would only read it again. Sustained direct reclaim or file refaults in the guest beyond
+/// what the controller caused itself mean it is short of memory: deflate in proportion and
+/// hold (see `BalloonPressure`, `BalloonRefault`). What the guest then needs above the target
 /// is learned and added to later targets (see `BalloonCorrection`).
 enum BalloonPolicy {
     static let mib: UInt64 = 1 << 20
@@ -44,19 +45,31 @@ enum BalloonPolicy {
         return nonCache + min(sample.shmem, sample.file)
     }
 
+    /// The active file list; agents that report only `inactive_file` give it as the rest of the cache.
+    static func activeEstimate(_ sample: BalloonSample) -> UInt64 {
+        if sample.activeFile > 0 {
+            return sample.activeFile
+        }
+        return sample.file > sample.inactiveFile ? sample.file - sample.inactiveFile : 0
+    }
+
     /// The mapped part of the page cache. Agents that do not report `file_mapped`
     /// fall back to half the active file list, which holds most mapped pages.
     static func mappedEstimate(_ sample: BalloonSample) -> UInt64 {
         if sample.fileMapped > 0 {
             return sample.fileMapped
         }
-        let active: UInt64
-        if sample.activeFile > 0 {
-            active = sample.activeFile
-        } else {
-            active = sample.file > sample.inactiveFile ? sample.file - sample.inactiveFile : 0
+        return activeEstimate(sample) / 2
+    }
+
+    /// The least the target may be: memory that is not cache, the active file list, kernel
+    /// overhead and `workingSetMargin`. 0 when the margin is off or the agent reports no LRU list.
+    static func workingSetFloor(_ sample: BalloonSample, _ settings: BalloonSettings) -> UInt64 {
+        guard let margin = settings.workingSetMargin, sample.activeFile > 0 || sample.inactiveFile > 0 else {
+            return 0
         }
-        return active / 2
+        let wanted = floor(sample) + activeEstimate(sample) + settings.guestOverhead + margin
+        return min(settings.vmSize, roundUpMiB(wanted))
     }
 
     /// Page cache the target leaves room for: `clamp(mapped, cacheKeep, maxCache)`.
@@ -105,7 +118,7 @@ enum BalloonPolicy {
             return (.none, next)
         }
         next.tick += 1
-        let computed = target(sample, settings)
+        let computed = max(target(sample, settings), workingSetFloor(sample, settings))
         BalloonPressure.observe(sample, &next, settings)
         BalloonCorrection.update(wanted: computed, state: &next, settings: settings)
         let wanted = BalloonCorrection.corrected(computed, next, settings)
@@ -121,7 +134,9 @@ enum BalloonPolicy {
         settings: BalloonSettings
     ) -> BalloonDecision {
         if BalloonPressure.sustained(state, settings) {
-            return BalloonPressure.deflate(wanted: wanted, state: &state, settings: settings)
+            if BalloonRefault.answer(&state, settings) {
+                return BalloonPressure.deflate(wanted: wanted, state: &state, settings: settings)
+            }
         }
         if state.hold > 0 {
             state.hold -= 1
@@ -130,7 +145,7 @@ enum BalloonPolicy {
             state.lowerSince = 0
             return BalloonDecision(target: wanted, reason: .grow)
         }
-        if state.hold > 0 {
+        if state.hold > 0 || BalloonRefault.running(state, settings) {
             state.lowerSince = 0
             return BalloonDecision(reason: .hold)
         }

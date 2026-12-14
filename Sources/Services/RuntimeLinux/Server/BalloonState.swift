@@ -39,6 +39,28 @@ struct BalloonState: Sendable, Equatable {
     var correction: UInt64 = 0
     /// What the deflates of the open episode added to the target.
     var episodeAdded: UInt64 = 0
+    var lastRefaultFile: UInt64? = nil
+    /// Refaulted pages above the baseline, per tick, newest last; cleared with `recentSteal`.
+    var recentRefault: [UInt64] = []
+    /// Refaulted pages per tick, the last `refaultQuietTicks` ticks, newest last.
+    var refaultHistory: [UInt64] = []
+    /// Refaults per tick the guest shows whatever the balloon does; only ever falls on its own.
+    var refaultBaseline: UInt64 = 0
+    /// Ticks since refaults were above `refaultQuietPages`, and how long they have run.
+    var sinceRefault = Int.max / 2
+    var refaultRunTicks = 0
+    /// Refault deflates in this round (since refaults were last quiet or last fell), the rate
+    /// the round's first one answered, and the bytes the round added.
+    var refaultDeflates = 0
+    var refaultReference: UInt64 = 0
+    var refaultAdded: UInt64 = 0
+    /// Refaulted pages the controller's own reclaim and shrinks may still cause.
+    var ownRefault: UInt64 = 0
+    /// The last probe of the correction, whether no deflate answered it yet, and how many
+    /// probes in a row a deflate answered.
+    var lastProbeTick: Int? = nil
+    var probePending = false
+    var probeFailures = 0
     var failures = 0
     var disabled = false
 

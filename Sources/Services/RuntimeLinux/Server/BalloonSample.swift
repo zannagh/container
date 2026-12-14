@@ -14,7 +14,8 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
-/// One reading of the container's cgroup memory. Sizes in bytes, `pgstealDirect` in pages.
+/// One reading of the container's cgroup memory. Sizes in bytes, `pgstealDirect` and
+/// `refaultFile` (cumulative `workingset_refault_file`) in pages.
 /// Fields an agent does not report are zero.
 struct BalloonSample: Sendable, Equatable {
     var usage: UInt64
@@ -24,4 +25,5 @@ struct BalloonSample: Sendable, Equatable {
     var shmem: UInt64 = 0
     var fileMapped: UInt64 = 0
     var pgstealDirect: UInt64 = 0
+    var refaultFile: UInt64 = 0
 }

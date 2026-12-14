@@ -93,6 +93,7 @@ actor BalloonController {
                     metadata: [
                         "fromMiB": "\(state.correction / mib)", "toMiB": "\(next.correction / mib)",
                         "currentMiB": "\(next.current / mib)", "quietTicks": "\(next.sincePressure)",
+                        "probeFailures": "\(next.probeFailures)",
                     ])
             }
             state = next
@@ -112,8 +113,14 @@ actor BalloonController {
             activeFile: mem.activeFile,
             shmem: mem.shmem,
             fileMapped: mem.fileMapped,
-            pgstealDirect: mem.pgstealDirect
+            pgstealDirect: mem.pgstealDirect,
+            refaultFile: mem.workingsetRefaultFile
         )
+    }
+
+    /// Pages per tick as MiB, for the log.
+    static func pagesMiB(_ pages: UInt64) -> UInt64 {
+        pages * BalloonPressure.pageSize / BalloonSettings.mib
     }
 
     private func carryOut(
@@ -150,6 +157,11 @@ actor BalloonController {
                     "allowanceMiB": "\(BalloonPolicy.allowance(sample, settings) / mib)",
                     "holdTicks": "\(state.hold)", "deflateStreak": "\(state.deflateStreak)",
                     "correctionMiB": "\(state.correction / mib)",
+                    "activeFileMiB": "\(BalloonPolicy.activeEstimate(sample) / mib)",
+                    "workingSetFloorMiB": "\(BalloonPolicy.workingSetFloor(sample, settings) / mib)",
+                    "refaultMiBPerTick": "\(Self.pagesMiB(state.refaultHistory.last ?? 0))",
+                    "refaultBaselineMiBPerTick": "\(Self.pagesMiB(state.refaultBaseline))",
+                    "refaultQuietTicks": "\(min(state.sinceRefault, settings.refaultQuietTicks))",
                 ])
             return BalloonPolicy.applied(target, ok: true, to: state, settings: settings)
         } catch {

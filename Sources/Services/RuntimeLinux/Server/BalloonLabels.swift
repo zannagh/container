@@ -72,7 +72,7 @@ enum BalloonLabels {
         let maxCache = value(maxCacheLabel, config.maxCacheMiB, config.maxCacheMiB) * mib
         let shrinkStep = value(shrinkStepLabel, config.shrinkStepMiB, config.nodeShrinkStepMiB) * mib
         let seconds = max(1, config.intervalSeconds)
-        return BalloonSettings(
+        var settings = BalloonSettings(
             vmSize: vmSize,
             floor: floor,
             headroom: headroom,
@@ -81,5 +81,7 @@ enum BalloonLabels {
             shrinkStep: shrinkStep,
             interval: .seconds(seconds)
         )
+        settings.workingSetMargin = isNode ? BalloonSettings.nodeWorkingSetMargin : nil
+        return settings
     }
 }

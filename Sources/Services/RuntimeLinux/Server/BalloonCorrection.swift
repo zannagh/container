@@ -32,6 +32,11 @@
 /// the guest still needs it: short pressure that is not answered does not stop the probes,
 /// so recurring bursts cannot ratchet it up. Falling usage lowers the target through the
 /// formula itself.
+///
+/// A probe waits while refaults run (see `BalloonRefault`): halving the correction under a
+/// guest that already re-reads its cache only deepens the thrash. A probe that a deflate
+/// answers within `learnTicks` was too low: each such probe in a row doubles the time to the
+/// next one, up to `maxProbeBackoff` times; a probe that holds resets it.
 enum BalloonCorrection {
     /// The computed target plus the correction, at most the VM size.
     static func corrected(_ wanted: UInt64, _ state: BalloonState, _ settings: BalloonSettings) -> UInt64 {
@@ -44,7 +49,8 @@ enum BalloonCorrection {
     }
 
     /// Closes the episode after `verifyTicks` quiet ticks, or probes the correction down
-    /// every `learnTicks` after the last deflate. Call once per tick, after `BalloonPressure.observe`.
+    /// `learnTicks` (backed off) after the last deflate or probe once refaults are quiet.
+    /// Call once per tick, after `BalloonPressure.observe`.
     static func update(wanted: UInt64, state: inout BalloonState, settings: BalloonSettings) {
         if state.episodeOpen {
             guard settings.verifyTicks > 0, state.sincePressure >= settings.verifyTicks else {
@@ -57,13 +63,37 @@ enum BalloonCorrection {
             state.episodeAdded = 0
             return
         }
-        let sinceDeflate = state.tick - (state.lastDeflateTick ?? 0)
-        guard state.correction > 0, settings.learnTicks > 0, sinceDeflate > 0,
-            sinceDeflate % settings.learnTicks == 0
+        let since = state.tick - max(state.lastDeflateTick ?? 0, state.lastProbeTick ?? 0)
+        guard state.correction > 0, settings.learnTicks > 0, since >= probeInterval(state, settings),
+            !BalloonRefault.running(state, settings)
         else {
             return
         }
+        if state.probePending {
+            state.probeFailures = 0
+        }
         let half = BalloonPolicy.roundDownMiB(state.correction / 2)
         state.correction -= min(state.correction, max(settings.fineStep, half))
+        state.lastProbeTick = state.tick
+        state.probePending = true
+    }
+
+    /// `learnTicks`, doubled once per probe in a row that a deflate answered.
+    static func probeInterval(_ state: BalloonState, _ settings: BalloonSettings) -> Int {
+        settings.learnTicks << min(max(0, state.probeFailures), max(0, settings.maxProbeBackoff), 16)
+    }
+
+    /// Call on every pressure deflate: one within `learnTicks` of the last probe answers it;
+    /// a later one means the probe held.
+    static func probeAnswered(_ state: inout BalloonState, _ settings: BalloonSettings) {
+        guard state.probePending, let probe = state.lastProbeTick else {
+            return
+        }
+        state.probePending = false
+        if state.tick - probe <= settings.learnTicks {
+            state.probeFailures = min(state.probeFailures + 1, max(0, settings.maxProbeBackoff))
+        } else {
+            state.probeFailures = 0
+        }
     }
 }

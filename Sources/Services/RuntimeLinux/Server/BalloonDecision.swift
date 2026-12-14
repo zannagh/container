@@ -21,6 +21,8 @@ struct BalloonDecision: Sendable, Equatable {
         case grow
         /// Sustained direct reclaim the controller did not cause: deflate in proportion.
         case burst
+        /// Sustained page cache refaults: the guest re-reads its file working set. Deflate in proportion.
+        case refault
         case hold
         case shrink
         case trim

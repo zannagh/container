@@ -59,6 +59,57 @@ enum BalloonScenarios {
         }
     }
 
+    /// A node like the 41-app stack: kswapd drops up to 192 MiB of the working set per tick
+    /// in the background, so a squeeze below it shows as refaults, not direct reclaim, and the
+    /// agent reports no `active_file` (Apple's vminit).
+    static func stack() -> SimulatedGuest {
+        var guest = node(kernel: 600)
+        guest.kswapd = 192 * mib
+        guest.reportsActiveFile = false
+        return guest
+    }
+
+    /// Ticks of each phase of `stackDay`.
+    static let bringUp = 600
+    static let idleEnd = bringUp + 3600
+    static let busyEnd = idleEnd + 900
+    static let dayEnd = busyEnd + 1800
+
+    /// 20 minutes of bring-up with a 1 GiB job a minute, 2 hours idle, 30 minutes busy (the
+    /// working set grows by 600 MiB and a 512 MiB job runs every 90 s), then an hour idle.
+    static func stackDay() -> (Int, inout SimulatedGuest) -> Void {
+        let bring = spikes(spike: 1024, period: 60)
+        let busy = spikes(spike: 512, period: 45, start: idleEnd)
+        return { (tick: Int, guest: inout SimulatedGuest) in
+            if tick < bringUp {
+                bring(tick, &guest)
+            } else if tick < busyEnd {
+                busy(tick, &guest)
+            }
+            if tick == idleEnd {
+                guest.hot += 600 * mib
+            }
+            if tick == busyEnd {
+                guest.hot -= 600 * mib
+            }
+        }
+    }
+
+    /// From `start` on, `perTick` MiB of refaults per tick that no balloon size removes
+    /// (a pod re-reading its files at its own memory limit).
+    static func podRefaults(perTick: UInt64, start: Int) -> (Int, inout SimulatedGuest) -> Void {
+        { (tick: Int, guest: inout SimulatedGuest) in
+            if tick >= start {
+                guest.refault += perTick * mib / SimulatedGuest.page
+            }
+        }
+    }
+
+    /// Mean accepted target over `range`.
+    static func mean(_ sim: BalloonSimulation, in range: Range<Int>) -> UInt64 {
+        sim.targets[range].reduce(0, +) / UInt64(max(1, range.count))
+    }
+
     /// Ticks in `range` where the target went down.
     static func shrinks(_ sim: BalloonSimulation, in range: Range<Int>) -> Int {
         range.filter { $0 > 0 && sim.targets[$0] < sim.targets[$0 - 1] }.count

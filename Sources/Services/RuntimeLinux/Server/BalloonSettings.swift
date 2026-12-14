@@ -69,6 +69,27 @@ struct BalloonSettings: Sendable, Equatable {
     var learnTicks = 900
     /// Smallest shrink step near the target when steps are capped, and smallest probe step.
     var fineStep: UInt64 = 128 * mib
+    /// Refaulted page cache pages per tick, above the baseline, that count as a pressure tick
+    /// (32 MiB, 16 MiB/s at 2 s ticks): the guest re-reads file pages it just dropped.
+    var refaultPages: UInt64 = 8192
+    /// Refaulted pages per tick, above the baseline, up to which refaults are quiet (4 MiB).
+    /// While they are not, the controller neither shrinks, trims nor probes the correction.
+    var refaultQuietPages: UInt64 = 1024
+    /// Ticks below `refaultQuietPages` that make refaults quiet again (2 min).
+    var refaultQuietTicks = 60
+    /// Refault deflates in a round; if the refault rate did not fall by a quarter over them it
+    /// is not the balloon's doing (a child cgroup at its limit) and becomes the baseline.
+    var maxRefaultDeflates = 2
+    /// Ticks refaults may run without pressure before their level becomes the baseline (5 min).
+    var refaultSettleTicks = 150
+    /// Space above the active file list (and memory that is not cache) that the target never
+    /// goes below; nil turns the working set floor off. Nodes only (see `BalloonLabels`): a
+    /// service's small headroom would turn it into half its active cache on top of the target.
+    var workingSetMargin: UInt64? = nil
+    static let nodeWorkingSetMargin: UInt64 = 128 * mib
+    /// A probe that a deflate answers within `learnTicks` doubles the time to the next one,
+    /// at most this many times (4 h).
+    var maxProbeBackoff = 3
     /// Failed target changes in a row after which the controller turns itself off.
     var maxFailures = 3
 }
