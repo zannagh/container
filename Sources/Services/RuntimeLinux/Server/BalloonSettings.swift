@@ -93,7 +93,8 @@ struct BalloonSettings: Sendable, Equatable {
     /// Idle refaults per tick (mean over `refaultQuietTicks`, above the baseline) a node accepts
     /// as the price of its size; 0 keeps the z4 rules. See `BalloonBudget`. Nodes only.
     var refaultBudgetPages: UInt64 = 0
-    static let nodeRefaultBudgetPages: UInt64 = 32768
+    /// 96 MiB per tick, `BalloonConfig.defaultNodeRefaultBudgetMiB`.
+    static let nodeRefaultBudgetPages: UInt64 = 96 * 256
     /// Room one budget step adds and learns.
     var budgetStep: UInt64 = 256 * mib
     /// Budget steps after which a level that fell by less than an eighth is not the balloon's:
@@ -102,6 +103,8 @@ struct BalloonSettings: Sendable, Equatable {
     /// Growth of memory that is not cache over `refaultSettleTicks` that marks bring-up (or a
     /// workload growing): with a budget, no refault baseline is adopted then.
     var bringUpGrowth: UInt64 = 256 * mib
+    /// Test only: the target the balloon is pinned to; the controller then never moves it.
+    var fixedTarget: UInt64? = nil
     /// Failed target changes in a row after which the controller turns itself off.
     var maxFailures = 3
 }

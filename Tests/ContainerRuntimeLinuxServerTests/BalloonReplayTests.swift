@@ -34,6 +34,15 @@ struct BalloonReplayTests {
     static let z4Runs = seeds.map { BalloonReplay.run(z4, seed: $0) }
     static let z3Runs = seeds.map { BalloonReplay.run(z3, seed: $0) }
     static let z5Runs = seeds.map { BalloonReplay.run(node, seed: $0) }
+    /// z5 with a 128 MiB/tick budget: the point on the size response at z4's footprint.
+    static let z5At128 = budget(128)
+    static let z5At128Runs = seeds.map { BalloonReplay.run(z5At128, seed: $0) }
+
+    static func budget(_ mibPerTick: UInt64) -> BalloonSettings {
+        var settings = node
+        settings.refaultBudgetPages = mibPerTick * 256
+        return settings
+    }
 
     static func mean(_ runs: [BalloonReplay], _ value: (BalloonReplayMetrics) -> Double) -> Double {
         runs.map { value($0.idle) }.reduce(0, +) / Double(runs.count)
@@ -85,12 +94,32 @@ struct BalloonReplayTests {
     }
 
     @Test func z5HoldsZ4FootprintWithoutBaselineOrBursts() {
-        // On the trace's size response a smaller size costs refaults: z5 sits at z4's footprint
-        // or below and pays a few MiB/s for it, without z4's baseline, deflates and ratchet.
-        #expect(Self.mean(Self.z5Runs) { $0.meanSize } <= Self.mean(Self.z4Runs) { $0.meanSize })
-        #expect(Self.mean(Self.z5Runs) { $0.meanRefault } <= Self.mean(Self.z4Runs) { $0.meanRefault } + 6)
+        // On the trace's size response a smaller size costs refaults: at 128 MiB/tick z5 sits at
+        // z4's footprint or below and pays a few MiB/s for it, without z4's baseline, deflates and ratchet.
+        #expect(Self.mean(Self.z5At128Runs) { $0.meanSize } <= Self.mean(Self.z4Runs) { $0.meanSize })
+        #expect(Self.mean(Self.z5At128Runs) { $0.meanRefault } <= Self.mean(Self.z4Runs) { $0.meanRefault } + 6)
+        #expect(Self.mean(Self.z5At128Runs) { $0.peakMinuteRefault } < Self.mean(Self.z4Runs) { $0.peakMinuteRefault })
+        Self.expectClean(Self.z5At128Runs)
+    }
+
+    @Test func z5DefaultBuysFewerReReadsWithSomeRoom() {
+        // The default budget (96 MiB/tick) holds a few hundred MiB more than z4 for fewer re-reads.
+        #expect(Self.mean(Self.z5Runs) { $0.meanSize } <= Self.mean(Self.z4Runs) { $0.meanSize } + 512)
+        #expect(Self.mean(Self.z5Runs) { $0.meanRefault } < Self.mean(Self.z4Runs) { $0.meanRefault })
         #expect(Self.mean(Self.z5Runs) { $0.peakMinuteRefault } < Self.mean(Self.z4Runs) { $0.peakMinuteRefault })
+        // With the lower budget, per-tick pressure starts lower (2 x 96 + 32 MiB/tick): a recorded
+        // burst such as 15:17's may get a deflate, which is an answer, not a ratchet.
         for replay in Self.z5Runs {
+            #expect(replay.idle.refaultDeflates <= 2)
+            #expect(replay.idle.burstDeflates == 0)
+            #expect(replay.idle.returnsToFull == 0)
+            #expect(replay.baselines.allSatisfy { $0 == 0 })
+            #expect(replay.oomTicks == 0)
+        }
+    }
+
+    static func expectClean(_ runs: [BalloonReplay]) {
+        for replay in runs {
             let idle = replay.idle
             #expect(idle.refaultDeflates + idle.burstDeflates == 0)
             #expect(idle.returnsToFull == 0)
@@ -105,7 +134,7 @@ struct BalloonReplayTests {
         // must still set no baseline and never deflate or go back to full, at about z4's point
         // on the size response.
         let z4 = Self.seeds.map { BalloonReplay.run(Self.z4, seed: $0, length: BalloonReplayModel.stepLength) }
-        let z5 = Self.seeds.map { BalloonReplay.run(Self.node, seed: $0, length: BalloonReplayModel.stepLength) }
+        let z5 = Self.seeds.map { BalloonReplay.run(Self.z5At128, seed: $0, length: BalloonReplayModel.stepLength) }
         for replay in z5 {
             #expect(replay.idle.refaultDeflates + replay.idle.burstDeflates == 0)
             #expect(replay.idle.returnsToFull == 0)
@@ -132,7 +161,7 @@ struct BalloonReplayTests {
             return
         }
         var variants: [(String, BalloonSettings?)] = [("stock", nil), ("z3", Self.z3), ("z4", Self.z4), ("z5", Self.node)]
-        for mibPerTick in [10, 64, 96, 160] {
+        for mibPerTick in [64, 128, 160] {
             var z5 = Self.node
             z5.refaultBudgetPages = UInt64(mibPerTick) * 256
             variants.append(("z5 budget \(mibPerTick)", z5))

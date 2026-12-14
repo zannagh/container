@@ -48,6 +48,25 @@ struct BalloonLabelsTests {
         #expect(s.shrinkStep == 512 * mib)
     }
 
+    @Test func nodesGetTheRefaultBudgetFromTheConfig() throws {
+        let node = [BalloonLabels.classLabel: "node"]
+        #expect(try #require(settings(node)).refaultBudgetPages == 96 * mib / 4096)
+        #expect(try #require(settings([:])).refaultBudgetPages == 0)
+        let config = BalloonConfig(nodeRefaultBudgetMiB: 128)
+        #expect(try #require(settings(node, config: config)).refaultBudgetPages == 128 * mib / 4096)
+        #expect(try #require(settings(node, config: BalloonConfig(nodeRefaultBudgetMiB: 0))).refaultBudgetPages == 0)
+    }
+
+    @Test func fixedTargetPinsNodesOnlyWithinTheVM() throws {
+        let node = [BalloonLabels.classLabel: "node"]
+        #expect(try #require(settings(node)).fixedTarget == nil)
+        let config = BalloonConfig(nodeFixedTargetMiB: 9216)
+        #expect(try #require(settings(node, config: config)).fixedTarget == 9216 * mib)
+        #expect(try #require(settings([:], config: config)).fixedTarget == nil)
+        let tooLarge = BalloonConfig(nodeFixedTargetMiB: 20000)
+        #expect(try #require(settings(node, config: tooLarge)).fixedTarget == vmSize)
+    }
+
     @Test func classLabelSelectsNodeDefaults() throws {
         let s = try #require(settings([BalloonLabels.classLabel: "node"]))
         #expect(s.headroom == gib)

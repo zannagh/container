@@ -82,7 +82,10 @@ enum BalloonLabels {
             interval: .seconds(seconds)
         )
         settings.workingSetMargin = isNode ? BalloonSettings.nodeWorkingSetMargin : nil
-        settings.refaultBudgetPages = isNode ? BalloonSettings.nodeRefaultBudgetPages : 0
+        settings.refaultBudgetPages = isNode ? config.nodeRefaultBudgetMiB * mib / BalloonPressure.pageSize : 0
+        if isNode, config.nodeFixedTargetMiB > 0 {
+            settings.fixedTarget = min(vmSize, max(vzMinimum, config.nodeFixedTargetMiB * mib))
+        }
         return settings
     }
 }

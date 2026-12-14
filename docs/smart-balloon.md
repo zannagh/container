@@ -39,6 +39,8 @@ The guest agent of the published `vminit` image does not report `shmem` and `fil
 | `headroomMiB` | 256 | `nodeHeadroomMiB` | 1024 |
 | `floorMiB` | 0 (the VM minimum) | `nodeFloorMiB` | 2048 |
 | `shrinkStepMiB` | 0 (no cap) | `nodeShrinkStepMiB` | 512 |
+| | | `nodeRefaultBudgetMiB` | 96 (MiB per tick; 0: z4 refault rules) |
+| | | `nodeFixedTargetMiB` | 0 (test only; see below) |
 | `cacheKeepMiB` | 256 | | same |
 | `maxCacheMiB` | 1024 | | same |
 | `intervalSeconds` | 2 | | same |
@@ -53,6 +55,31 @@ headroomMiB = 384
 ```
 
 `enabled = false` turns the controller off for every container that does not carry `fork.balloon=on`.
+
+### Node refault budget
+
+On a k3s node the page cache refault rate (`workingset_refault_file`) falls smoothly with the room the balloon leaves. No size below the full VM makes it 0 (see [balloon-replay.md](balloon-replay.md)). `nodeRefaultBudgetMiB` sets the price a node pays for its size: the refaults per tick, as a mean over 2 minutes, that it accepts.
+
+- **At 3/4 of the budget** the node stops shrinking, trimming and probing.
+- **Below 1/2** it gives back 128 MiB of room per 2 minutes.
+- **Above the budget** it grows by 256 MiB and keeps the room.
+- **Refaults no size removes** (four steps lowered them by less than an eighth) become a baseline. Never during bring-up.
+
+| Budget (MiB/tick) | Replay idle size | Idle refaults |
+|---|---|---|
+| 128 | about z4's (9.0 GiB) | ~39 MiB/s |
+| 96 (default) | ~9.4 GiB | ~29 MiB/s |
+| 64 | ~10 GiB | ~19 MiB/s |
+
+### Fixed target (test only)
+
+`nodeFixedTargetMiB = <n>` pins every Kubernetes node's balloon to n MiB (clamped to the VM), set once and never moved. It is for measuring what a fixed size costs. Every 30 s the runtime helper logs:
+
+```
+balloon: fixed [targetMiB=…] [usageMiB=…] [fileMiB=…] [refaultMiBPerSecond=…]
+```
+
+Remove the key to let the controller size nodes again.
 
 ## Per-container labels
 

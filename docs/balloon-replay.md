@@ -87,16 +87,17 @@ Idle = Healthy + 15 min until drop_caches (14:27-16:13). Means over 5 seeds (ran
 | stock (no balloon) | 1401 | 10.12 | 15.7 | 80 | 0 / 0 | – | 0 |
 | z3 | 1401 | 8.00 | 332 (269-382) | 651 | 0 / 4.6 | – | 0 |
 | z4 | 1401 | 9.01 (8.72-9.43) | 35.8 (26-41) | 156 | 4.0 / 0 | up to 366 MiB/tick | 0 |
-| z5 (budget 128 MiB/tick) | 1401 | 8.99 (8.96-9.00) | 38.9 (38-40) | 103 | 0 / 0 | none | 0 |
+| z5 default (budget 96 MiB/tick) | 1401 | 9.40 (9.35-9.51) | 29.1 (27-30) | 93 | 0.4 / 0 | none | 0 |
+| z5, budget 128 | 1401 | 8.99 (8.96-9.00) | 38.9 (38-40) | 103 | 0 / 0 | none | 0 |
 | stock | 2300 | 10.12 | 20.4 | 85 | 0 / 0 | – | 0 |
 | z4 | 2300 | 8.99 (8.76-9.46) | 38.9 (29-45) | 153 | 4.8 / 0 | up to 609 MiB/tick | 0 |
-| z5 | 2300 | 9.06 (9.02-9.11) | 39.1 (38-40) | 98 | 0 / 0 | none | 0 |
-| z5, budget 96 | 1401 | 9.40 | 29.1 | 93 | 0.4 / 0 | none | 0 |
+| z5 default | 2300 | 9.71 (9.59-9.86) | 28.4 (26-30) | 87 | 0.8 / 0 | none, 5.4 returns to full | 0 |
+| z5, budget 128 | 2300 | 9.06 (9.02-9.11) | 39.1 (38-40) | 98 | 0 / 0 | none | 0 |
 | z5, budget 64 | 1401 | 10.01 | 19.3 | 84 | 1.6 / 0 | none | 0 |
 
 **What the replay supports.**
-- z5 holds z4's footprint without a baseline, without idle deflates and without a correction ratchet, the same in every seed and at both size responses.
-- Its idle re-reads are z4's level, not lower. On this trace, footprint and idle re-reads trade along one curve, and the budget picks the point on it.
+- At a 128 MiB/tick budget, z5 holds z4's footprint without a baseline, without idle deflates and without a correction ratchet, the same in every seed and at both size responses. Its idle re-reads are then z4's level, not lower. On this trace, footprint and idle re-reads trade along one curve, and the budget picks the point on it.
+- The default, 96 MiB/tick, takes ~0.4 GiB more than z4 for ~7 MiB/s fewer re-reads, and answers a recorded burst now and then with a deflate. At the weaker size response it sits near the top of the VM (9.6-9.9 GiB), so such a deflate can reach the full size.
 
 **What it does not support.**
 - *Whether idle re-reads under 5 MiB/s are reachable at all.* The fit puts the full VM at 15-20 MiB/s, but that is an extrapolation of a weakly identified, time-confounded response. The stock LDP run recorded no refaults.
