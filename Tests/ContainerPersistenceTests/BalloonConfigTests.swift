@@ -27,7 +27,7 @@ struct BalloonConfigTests {
             let file = tempDir.appending("empty.toml")
             try "[dns]\ndomain = \"test\"\n".write(to: URL(filePath: file.string), atomically: true, encoding: .utf8)
             let config: ContainerSystemConfig = try await ConfigurationLoader.load(configurationFiles: [file])
-            #expect(config.balloon.enabled)
+            #expect(!config.balloon.enabled)
             #expect(config.balloon.intervalSeconds == 2)
             #expect(config.balloon.headroomMiB == 256)
             #expect(config.balloon.nodeHeadroomMiB == 1024)
@@ -46,7 +46,7 @@ struct BalloonConfigTests {
         try await TemporaryStorage.withTempDir { tempDir in
             let toml = """
                 [balloon]
-                enabled = false
+                enabled = true
                 intervalSeconds = 3
                 headroomMiB = 384
                 nodeHeadroomMiB = 1536
@@ -58,7 +58,7 @@ struct BalloonConfigTests {
             let file = tempDir.appending("balloon.toml")
             try toml.write(to: URL(filePath: file.string), atomically: true, encoding: .utf8)
             let config: ContainerSystemConfig = try await ConfigurationLoader.load(configurationFiles: [file])
-            #expect(!config.balloon.enabled)
+            #expect(config.balloon.enabled)
             #expect(config.balloon.intervalSeconds == 3)
             #expect(config.balloon.headroomMiB == 384)
             #expect(config.balloon.nodeHeadroomMiB == 1536)
