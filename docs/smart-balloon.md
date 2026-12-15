@@ -4,6 +4,15 @@ The fork attaches a virtio memory balloon to every Linux VM and runs a controlle
 
 Needs macOS 27 or later; on older releases the controller stays off.
 
+**The controller is off by default (since 1.7.1-z6).** Turn it on in `~/.config/container/config.toml`, then restart the services (`container system stop`, `container system start`):
+
+```toml
+[balloon]
+enabled = true
+```
+
+A single container can opt in with the label `fork.balloon=on` and out with `fork.balloon=off`. See [Known issue](#known-issue-idle-grow-on-kubernetes-nodes) before using it on a Kubernetes node.
+
 ## How the target is computed
 
 Every tick (2 s by default) the controller reads the container's cgroup memory and sets the balloon target to:
@@ -44,7 +53,7 @@ The guest agent of the published `vminit` image does not report `shmem` and `fil
 | `cacheKeepMiB` | 256 | | same |
 | `maxCacheMiB` | 1024 | | same |
 | `intervalSeconds` | 2 | | same |
-| `enabled` | true | | same |
+| `enabled` | false (opt in) | | same |
 
 Set them in `~/.config/container/config.toml`, then restart the services (`container system stop`, `container system start`); the services read a copy made at start:
 
@@ -54,7 +63,7 @@ nodeHeadroomMiB = 1536
 headroomMiB = 384
 ```
 
-`enabled = false` turns the controller off for every container that does not carry `fork.balloon=on`.
+`enabled = true` turns the controller on for every container that does not carry `fork.balloon=off`. Without it the controller is off, except for containers that carry `fork.balloon=on`.
 
 ### Node refault budget
 
@@ -110,3 +119,13 @@ container system logs --follow | grep balloon
 ```
 
 The memory macOS charges for a VM is its physical footprint: `footprint <pid of the VM process>`, or the Memory column in Activity Monitor. RSS is not meaningful for Virtualization.framework VMs.
+
+## Known issue: idle grow on Kubernetes nodes
+
+Measured on the 41-app LDP node (`--cpus 10 --memory 10g`, VM 10368 MiB) with the controller on:
+
+- At idle the footprint stayed at the full VM (10.15 GiB), the same as with the balloon off, so the controller saved no memory there.
+- The correction rose from 1024 to 2710 MiB and the target grew in about 70 steps to the full VM size. Those steps followed the guest's idle refaults, which ran at roughly 12 to 60 MiB/s; the balloon off shows the same order of magnitude.
+- Once the target sat at the full VM size the controller logged nothing more for 85 minutes. It still ran; it only logs when the target or the correction changes.
+
+Fixed VM sizes with the balloon off (VM at 9.0 GiB) ran all 41 apps without an OOM kill. Until the controller is fixed, plain containers are the better fit for it; on Kubernetes nodes prefer a fixed `--memory` size.

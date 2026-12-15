@@ -23,7 +23,7 @@ import Foundation
 /// Kubernetes nodes (`node`, set by `container cluster`). Container labels override
 /// these per container; see `docs/smart-balloon.md`.
 final public class BalloonConfig: Codable, Sendable {
-    public static let defaultEnabled = true
+    public static let defaultEnabled = false
     public static let defaultIntervalSeconds = 2
     public static let defaultHeadroomMiB: UInt64 = 256
     public static let defaultNodeHeadroomMiB: UInt64 = 1024

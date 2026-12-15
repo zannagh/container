@@ -26,7 +26,7 @@ struct BalloonLabelsTests {
     var vmSize: UInt64 { 10 * gib + 128 * mib }
     var minimum: UInt64 { 128 * mib }
 
-    func settings(_ labels: [String: String], config: BalloonConfig = BalloonConfig()) -> BalloonSettings? {
+    func settings(_ labels: [String: String], config: BalloonConfig = BalloonConfig(enabled: true)) -> BalloonSettings? {
         BalloonLabels.settings(config: config, labels: labels, vmSize: vmSize, vzMinimum: minimum)
     }
 
@@ -52,18 +52,18 @@ struct BalloonLabelsTests {
         let node = [BalloonLabels.classLabel: "node"]
         #expect(try #require(settings(node)).refaultBudgetPages == 96 * mib / 4096)
         #expect(try #require(settings([:])).refaultBudgetPages == 0)
-        let config = BalloonConfig(nodeRefaultBudgetMiB: 128)
+        let config = BalloonConfig(enabled: true, nodeRefaultBudgetMiB: 128)
         #expect(try #require(settings(node, config: config)).refaultBudgetPages == 128 * mib / 4096)
-        #expect(try #require(settings(node, config: BalloonConfig(nodeRefaultBudgetMiB: 0))).refaultBudgetPages == 0)
+        #expect(try #require(settings(node, config: BalloonConfig(enabled: true, nodeRefaultBudgetMiB: 0))).refaultBudgetPages == 0)
     }
 
     @Test func fixedTargetPinsNodesOnlyWithinTheVM() throws {
         let node = [BalloonLabels.classLabel: "node"]
         #expect(try #require(settings(node)).fixedTarget == nil)
-        let config = BalloonConfig(nodeFixedTargetMiB: 9216)
+        let config = BalloonConfig(enabled: true, nodeFixedTargetMiB: 9216)
         #expect(try #require(settings(node, config: config)).fixedTarget == 9216 * mib)
         #expect(try #require(settings([:], config: config)).fixedTarget == nil)
-        let tooLarge = BalloonConfig(nodeFixedTargetMiB: 20000)
+        let tooLarge = BalloonConfig(enabled: true, nodeFixedTargetMiB: 20000)
         #expect(try #require(settings(node, config: tooLarge)).fixedTarget == vmSize)
     }
 
@@ -108,8 +108,14 @@ struct BalloonLabelsTests {
         #expect(settings([BalloonLabels.switchLabel: "on"], config: off) != nil)
     }
 
+    @Test func offByDefaultUnlessLabelTurnsItOn() {
+        #expect(settings([:], config: BalloonConfig()) == nil)
+        #expect(settings([BalloonLabels.classLabel: "node"], config: BalloonConfig()) == nil)
+        #expect(settings([BalloonLabels.switchLabel: "on"], config: BalloonConfig()) != nil)
+    }
+
     @Test func configSetsNodeDefaults() throws {
-        let config = BalloonConfig(intervalSeconds: 5, nodeHeadroomMiB: 1536, nodeFloorMiB: 3072)
+        let config = BalloonConfig(enabled: true, intervalSeconds: 5, nodeHeadroomMiB: 1536, nodeFloorMiB: 3072)
         let s = try #require(settings([BalloonLabels.classLabel: "node"], config: config))
         #expect(s.headroom == 1536 * mib)
         #expect(s.floor == 3 * gib)
