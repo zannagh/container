@@ -102,6 +102,49 @@ public struct ServiceManager {
         return try Self.interpretPrintStatus(result.status, target: label, standardError: result.standardError)
     }
 
+    /// The pid of a loaded service whose process is running, or nil when the service is not
+    /// loaded or loaded without a running process. Only reads launchd state; never starts the service.
+    public static func runningPID(fullServiceLabel label: String) throws -> Int32? {
+        let launchctl = Foundation.Process()
+        launchctl.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        launchctl.arguments = ["print", label]
+
+        let stdoutPipe = Pipe()
+        launchctl.standardOutput = stdoutPipe
+        launchctl.standardError = FileHandle.nullDevice
+
+        try launchctl.run()
+        let outputData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        launchctl.waitUntilExit()
+
+        guard try interpretPrintStatus(launchctl.terminationStatus, target: label) else {
+            return nil
+        }
+        return parseRunningPID(printOutput: String(decoding: outputData, as: UTF8.self))
+    }
+
+    /// Reads the top-level `state` and `pid` of `launchctl print` output. Nested sections are
+    /// indented deeper and ignored.
+    static func parseRunningPID(printOutput: String) -> Int32? {
+        var running = false
+        var pid: Int32?
+        for line in printOutput.split(separator: "\n", omittingEmptySubsequences: false) {
+            guard line.hasPrefix("\t"), !line.hasPrefix("\t\t") else {
+                continue
+            }
+            let field = line.dropFirst().split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard field.count == 2 else {
+                continue
+            }
+            switch field[0] {
+            case "state": running = field[1] == "running"
+            case "pid": pid = Int32(field[1])
+            default: break
+            }
+        }
+        return running ? pid : nil
+    }
+
     private static func runLaunchctlPrint(target: String) throws -> (status: Int32, standardError: String) {
         let launchctl = Foundation.Process()
         launchctl.executableURL = URL(fileURLWithPath: "/bin/launchctl")

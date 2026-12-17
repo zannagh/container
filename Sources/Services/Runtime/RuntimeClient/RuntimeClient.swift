@@ -116,11 +116,11 @@ extension RuntimeClient {
         }
     }
 
-    public func state() async throws -> SandboxSnapshot {
+    public func state(timeout: Duration? = nil) async throws -> SandboxSnapshot {
         let request = XPCMessage(route: RuntimeRoutes.state.rawValue)
         let response: XPCMessage
         do {
-            response = try await self.client.send(request)
+            response = try await self.client.send(request, responseTimeout: timeout)
         } catch {
             throw ContainerizationError(
                 .internalError,
