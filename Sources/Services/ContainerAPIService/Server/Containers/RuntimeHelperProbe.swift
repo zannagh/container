@@ -22,16 +22,25 @@ struct RuntimeHelperProbe: Sendable, Equatable {
     /// The helper's pid, or nil when its launchd service is not loaded or has no running process.
     var pid: Int32?
     /// The status the helper reported, or nil when it was not asked or did not answer.
+    /// A helper reports `stopped` both before its workload starts and after it ended.
     var status: RuntimeStatus?
+    /// launchd could not be read, so whether a helper runs is unknown.
+    var launchdUnreadable = false
 
     /// The helper runs the container's workload, so the API server can take it over as running.
     var adoptable: Bool {
         pid != nil && status == .running
     }
 
-    /// Starting the container again would hit a helper that still holds a VM, or one that did
-    /// not say whether it does. That start would fail and boot the helper out with its VM.
+    /// Starting or deleting the container would hit a helper that still runs a workload, or one
+    /// that did not say whether it does, and the failure path boots the helper out with its VM.
     var blocksStart: Bool {
         pid != nil && status != .stopped
+    }
+
+    /// A container removed on exit may be reaped as before: no helper runs, or the one that runs
+    /// said its workload is gone. Unknown launchd state never reaps.
+    var reapable: Bool {
+        !launchdUnreadable && (pid == nil || status == .stopped)
     }
 }

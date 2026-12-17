@@ -25,6 +25,7 @@ struct RuntimeHelperProbeTests {
         let probe = RuntimeHelperProbe(pid: 4242, status: .running)
         #expect(probe.adoptable)
         #expect(probe.blocksStart)
+        #expect(!probe.reapable)
     }
 
     @Test
@@ -32,6 +33,7 @@ struct RuntimeHelperProbeTests {
         let probe = RuntimeHelperProbe(pid: nil, status: nil)
         #expect(!probe.adoptable)
         #expect(!probe.blocksStart)
+        #expect(probe.reapable)
     }
 
     @Test
@@ -39,6 +41,7 @@ struct RuntimeHelperProbeTests {
         let probe = RuntimeHelperProbe(pid: 4242, status: .stopped)
         #expect(!probe.adoptable)
         #expect(!probe.blocksStart)
+        #expect(probe.reapable)
     }
 
     @Test
@@ -47,6 +50,14 @@ struct RuntimeHelperProbeTests {
             let probe = RuntimeHelperProbe(pid: 4242, status: status)
             #expect(!probe.adoptable)
             #expect(probe.blocksStart)
+            #expect(!probe.reapable)
         }
+    }
+
+    @Test
+    func unreadableLaunchdNeverReaps() {
+        let probe = RuntimeHelperProbe(pid: nil, status: nil, launchdUnreadable: true)
+        #expect(!probe.adoptable)
+        #expect(!probe.reapable)
     }
 }
