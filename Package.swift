@@ -20,12 +20,14 @@
 import Foundation
 import PackageDescription
 
+// The containerization fork tag that carries the balloon device and memory stats on top of scVersion.
+// Kept apart from scVersion so that upstream version bumps merge without a conflict here.
+let scForkVersion = "0.54.0-z1"
+
 let releaseVersion = ProcessInfo.processInfo.environment["RELEASE_VERSION"] ?? "0.0.0"
 let gitCommit = ProcessInfo.processInfo.environment["GIT_COMMIT"] ?? "unspecified"
 let builderShimVersion = "0.13.3"
 let scVersion = "0.54.0"
-// The containerization fork tag that carries the balloon device and memory stats on top of scVersion.
-let scForkVersion = "0.54.0-z1"
 
 let package = Package(
     name: "container",

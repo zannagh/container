@@ -1,6 +1,6 @@
 # zannagh/container
 
-A maintained fork of [apple/container](https://github.com/apple/container). The `zannagh/main` branch is Apple's latest release plus a short, ordered series of patches. Apple's own branches are not touched here.
+A maintained fork of [apple/container](https://github.com/apple/container). The `zannagh/main` branch is Apple's latest release with this fork's patches on top. Apple's releases are merged in, so the patches stay as their own commits: `git log --no-merges <apple-tag>..zannagh/main` lists them. Apple's own branches are not touched here.
 
 ## What the patches are
 
@@ -8,6 +8,23 @@ A maintained fork of [apple/container](https://github.com/apple/container). The 
 - A smart memory balloon that returns unused guest memory, including surplus page cache, to macOS. It needs the balloon device from [zannagh/containerization](https://github.com/zannagh/containerization) (apple/containerization#1000), which this fork depends on. On by default on macOS 27 and later; tune it with the `[balloon]` config section or per container with `fork.balloon.*` labels (`fork.balloon=off` turns it off). `container cluster` nodes get larger node defaults. See [docs/smart-balloon.md](docs/smart-balloon.md).
 
 Releases are tagged `v<apple-version>-z<n>`, for example `v1.7.1-z0`. Each release pairs one tag here with one tag of the containerization fork.
+
+## Staying current with Apple
+
+The `Upstream sync` workflow (`.github/workflows/zannagh-sync.yml`) runs every night and on demand. When Apple publishes a release that `zannagh/main` does not contain, it merges the release on a `sync/<version>` branch and opens a pull request:
+
+- The merge applies cleanly: CI runs on the pull request, and when it passes, `Upstream sync: land` (`.github/workflows/zannagh-sync-land.yml`) fast-forwards `zannagh/main` to the tested commit. Convert the pull request to a draft to stop that. A new fork release still needs its own `v<apple-version>-z<n>` tag.
+- The merge has conflicts: the pull request is a draft titled `[needs human]` and lists the files; its description says how to resolve.
+- Apple moved to a containerization version that the containerization fork has no tag for yet: same, until that tag exists. `.github/scripts/pin-containerization.sh` updates the pin once it does.
+- CI fails: the pull request is marked `[needs human]` and stays open.
+
+A pull request marked `[needs human]` or opened as a draft never lands on its own: merge it yourself with a merge commit (not squash) once CI passes.
+
+A `sync/<version>` branch is created once. Delete it (and close its pull request) to have the workflow try that release again. To merge something other than the newest release, start the workflow by hand with an upstream tag or branch.
+
+Both workflows need the repository secret `UPSTREAM_SYNC_TOKEN`: a fine-grained token for this repository with Contents, Pull requests and Workflows (read and write). The default token may not push changes to `.github/workflows`, which Apple's releases contain, and pull requests it opens start no CI.
+
+Builds between fork tags get their version from `git describe`, which after a merge may still name the previous fork tag (for example `1.7.1-z6-5-g…` on top of Apple 1.8.0). Tag a release to get a clean version.
 
 ## Build
 

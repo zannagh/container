@@ -1,0 +1,86 @@
+name: "Upstream sync: land"
+
+# When CI finishes on an upstream sync pull request (opened by zannagh-sync.yml):
+# green  -> fast-forward zannagh/main to the tested commit, which marks the pull
+#           request as merged; drafts and "[needs human]" pull requests are left alone.
+# other  -> comment and mark the pull request as needing a human.
+
+permissions:
+  contents: read
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+jobs:
+  land:
+    name: Land or flag
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'sync/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Job level, so that skipped runs for other branches never take the group.
+    concurrency:
+      group: upstream-sync-land
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      TARGET: zannagh/main
+    steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh pr list --head "${BRANCH}" --base "${TARGET}" --state open \
+            --json number,headRefOid,isDraft,title \
+            --jq "map(select(.headRefOid == \"${SHA}\"))[0] // empty")
+          if [ -z "${pr}" ]; then
+            echo "No open pull request from ${BRANCH} at ${SHA}; nothing to do."
+            exit 0
+          fi
+          {
+            echo "number=$(jq -r .number <<< "${pr}")"
+            echo "draft=$(jq -r .isDraft <<< "${pr}")"
+            echo "title=$(jq -r .title <<< "${pr}")"
+          } >> "${GITHUB_OUTPUT}"
+      - name: Fast-forward
+        id: land
+        if: >-
+          steps.pr.outputs.number != '' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          steps.pr.outputs.draft == 'false' &&
+          !startsWith(steps.pr.outputs.title, '[needs human]')
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          # force=false: refused unless this is a fast-forward of the current branch.
+          gh api --method PATCH "repos/${GH_REPO}/git/refs/heads/${TARGET}" -f sha="${SHA}" -F force=false > /dev/null
+          echo "${TARGET} is now at ${SHA}"
+      - name: Report
+        if: always() && steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          TITLE: ${{ steps.pr.outputs.title }}
+          LANDED: ${{ steps.land.outcome }}
+        run: |
+          if [ "${LANDED}" = "success" ]; then
+            gh pr comment "${PR}" --body "CI passed; ${TARGET} was fast-forwarded to this branch. ${RUN_URL}"
+          elif [ "${LANDED}" = "failure" ] || [ "${CONCLUSION}" != "success" ]; then
+            gh pr comment "${PR}" --body "**Needs a human.** CI: ${CONCLUSION}, fast-forward: ${LANDED}. Not merged. ${RUN_URL}"
+            case "${TITLE}" in
+              "[needs human]"*) ;;
+              *) gh pr edit "${PR}" --title "[needs human] ${TITLE}" ;;
+            esac
+          fi
