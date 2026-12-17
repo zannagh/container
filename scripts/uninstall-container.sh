@@ -62,6 +62,11 @@ if [ -n "$CONTAINER_RUNNING" ]; then
     exit 1
 fi
 
+# stop the bundled socktainer agent, if it was installed
+if [ -x "$INSTALL_DIR/bin/socktainer-service" ]; then
+    "$INSTALL_DIR/bin/socktainer-service" uninstall
+fi
+
 if [ "$EUID" -ne 0 ]; then
     echo "This script requires an administrator password to remove the application files from system directories."
 fi
