@@ -79,26 +79,28 @@ public actor ContainersService {
         }
     }
 
-    private static let machServicePrefix = "com.apple.container"
-    private static let launchdDomainString = try! ServiceManager.getDomainString()
+    static let machServicePrefix = "com.apple.container"
+    static let launchdDomainString = try! ServiceManager.getDomainString()
 
     private let exitQueue: AsyncStream<String>
-    private let exitQueueContinuation: AsyncStream<String>.Continuation
+    let exitQueueContinuation: AsyncStream<String>.Continuation
     private var restartScheduler: Task<Void, Never>?
     /// The pending or running restart task of each container. At most one per container.
     private var restartTasks: [String: Task<Void, Never>] = [:]
     private var stabilityMonitor: ExitMonitor?
 
-    private let log: Logger
+    let log: Logger
     private let debugHelpers: Bool
-    private let containerRoot: URL
+    let containerRoot: URL
     private let pluginLoader: PluginLoader
     private let runtimePlugins: [Plugin]
-    private let exitMonitor: ExitMonitor
+    let exitMonitor: ExitMonitor
     private let containerSystemConfig: ContainerSystemConfig
 
-    private let lock: AsyncLock
-    private var containers: [String: ContainerState]
+    let lock: AsyncLock
+    var containers: [String: ContainerState]
+    /// Containers whose runtime helper was running when this API server booted, to adopt.
+    var liveHelpersAtBoot: Set<String>
 
     // FIXME: Find a better mechanism for services running on the APIServer to work with each other
     private weak var networksService: NetworksService?
@@ -122,19 +124,22 @@ public actor ContainersService {
         self.runtimePlugins = pluginLoader.findPlugins().filter { $0.hasType(.runtime) }
 
         (self.exitQueue, self.exitQueueContinuation) = AsyncStream.makeStream(of: String.self)
-        self.containers = try Self.loadAtBoot(root: containerRoot, loader: pluginLoader, log: log)
-
-        // Schedule restarts for containers according to their restart policy
-        for id in self.containers.keys {
-            self.exitQueueContinuation.yield(id)
-        }
+        (self.containers, self.liveHelpersAtBoot) = try Self.loadAtBoot(root: containerRoot, loader: pluginLoader, log: log)
+        // Restarts by restart policy are scheduled by `adoptRunningHelpers()`, once it knows
+        // which containers are still running.
     }
 
     public func setNetworksService(_ service: NetworksService) async {
         self.networksService = service
     }
 
-    static func loadAtBoot(root: URL, loader: PluginLoader, log: Logger) throws -> [String: ContainerState] {
+    /// Reads the container bundles. Every container starts as stopped; the ids of those whose
+    /// runtime helper is still running are returned for `adoptRunningHelpers()`.
+    static func loadAtBoot(
+        root: URL,
+        loader: PluginLoader,
+        log: Logger
+    ) throws -> (containers: [String: ContainerState], liveHelpers: Set<String>) {
         var directories = try FileManager.default.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: [.isDirectoryKey]
@@ -145,10 +150,16 @@ public actor ContainersService {
 
         let runtimePlugins = loader.findPlugins().filter { $0.hasType(.runtime) }
         var results = [String: ContainerState]()
+        var liveHelpers = Set<String>()
         for dir in directories {
             do {
                 let (config, options) = try Self.getContainerConfiguration(at: dir)
-                if options?.autoRemove ?? false {
+                let helperPID = Self.runningHelperPID(configuration: config, log: log)
+                if helperPID != nil {
+                    liveHelpers.insert(config.id)
+                }
+                // A container removed on exit is reaped only once its helper has stopped.
+                if options?.autoRemove ?? false, helperPID == nil {
                     log.info(
                         "reap auto-remove container",
                         metadata: [
@@ -202,7 +213,7 @@ public actor ContainersService {
                     ])
             }
         }
-        return results
+        return (results, liveHelpers)
     }
 
     public func runRestartScheduler() throws {
@@ -561,6 +572,10 @@ public actor ContainersService {
                 }
                 networkBootstrapInfos.append(NetworkBootstrapInfo(plugin: plugin))
             }
+
+            // A helper left running by an earlier API server still runs its VM. Registering and
+            // bootstrapping it again fails, and that failure path would boot the helper out.
+            try await self.refuseStartIfHelperIsLive(configuration: config)
 
             do {
                 // The SSH agent socket is passed in per start via `dynamicEnv`, which the restart
@@ -1177,7 +1192,7 @@ public actor ContainersService {
         try await client.clean(id: id)
     }
 
-    private func handleContainerExit(id: String, code: ExitStatus? = nil) async throws {
+    func handleContainerExit(id: String, code: ExitStatus? = nil) async throws {
         try await self.lock.withLock(logMetadata: ["acquirer": "\(#function)", "id": "\(id)"]) { [self] context in
             try await handleContainerExit(id: id, code: code, context: context)
         }
@@ -1291,7 +1306,7 @@ public actor ContainersService {
         }
     }
 
-    private static func fullLaunchdServiceLabel(runtimeName: String, instanceId: String) -> String {
+    static func fullLaunchdServiceLabel(runtimeName: String, instanceId: String) -> String {
         "\(Self.launchdDomainString)/\(Self.machServicePrefix).\(runtimeName).\(instanceId)"
     }
 
@@ -1408,11 +1423,11 @@ public actor ContainersService {
         )
     }
 
-    private func setContainerState(_ id: String, _ state: ContainerState, context: AsyncLock.Context) async {
+    func setContainerState(_ id: String, _ state: ContainerState, context: AsyncLock.Context) async {
         self.containers[id] = state
     }
 
-    private func getContainerState(id: String, context: AsyncLock.Context) throws -> ContainerState {
+    func getContainerState(id: String, context: AsyncLock.Context) throws -> ContainerState {
         try self._getContainerState(id: id)
     }
 

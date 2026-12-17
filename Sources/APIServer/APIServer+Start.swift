@@ -78,6 +78,9 @@ extension APIServer {
                     routes: &routes
                 )
                 await containersService.setNetworksService(networkService)
+                // Before serving requests: containers whose runtime helper outlived the previous
+                // API server are taken over as running instead of being reported as stopped.
+                await containersService.adoptRunningHelpers()
                 initializeHealthCheckService(log: log, routes: &routes)
                 try initializeKernelService(log: log, routes: &routes)
                 let volumesService = try await initializeVolumeService(containersService: containersService, log: log, routes: &routes)
