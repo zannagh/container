@@ -47,6 +47,25 @@ struct ServiceManagerTests {
     }
 
     @Test
+    func testParseRunningPIDOfRunningService() {
+        let output = "gui/501/com.apple.container.runtime = {\n\tactive count = 2\n\tstate = running\n\n\tpid = 77542\n\tendpoints = {\n\t\t\"x\" = {\n\t\t\tstate = active\n\t\t}\n\t}\n}\n"
+        #expect(ServiceManager.parseRunningPID(printOutput: output) == 77542)
+    }
+
+    @Test
+    func testParseRunningPIDOfLoadedServiceWithoutProcess() {
+        let output = "gui/501/com.apple.container.runtime = {\n\tstate = not running\n\tendpoints = {\n\t\tstate = active\n\t\tpid = 12\n\t}\n}\n"
+        #expect(ServiceManager.parseRunningPID(printOutput: output) == nil)
+    }
+
+    @Test
+    func testRunningPIDOfUnknownLabelIsNil() throws {
+        let domain = try ServiceManager.getDomainString()
+        let label = "\(domain)/com.apple.container.bogus-\(UUID().uuidString)"
+        #expect(try ServiceManager.runningPID(fullServiceLabel: label) == nil)
+    }
+
+    @Test
     func testIsRegisteredUnknownLabel() throws {
         let domain = try ServiceManager.getDomainString()
         let label = "\(domain)/com.apple.container.bogus-\(UUID().uuidString)"
