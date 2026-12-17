@@ -133,8 +133,9 @@ public actor ContainersService {
         self.networksService = service
     }
 
-    /// Reads the container bundles. Every container starts as stopped; the ids of those whose
-    /// runtime helper is still running are returned for `adoptRunningHelpers()`.
+    /// Reads the container bundles. Every container starts as stopped. The ids of those whose
+    /// runtime helper may still run are returned for `adoptRunningHelpers()`, which takes them
+    /// over or, for containers removed on exit, reaps them once it knows their workload is gone.
     static func loadAtBoot(
         root: URL,
         loader: PluginLoader,
@@ -154,12 +155,11 @@ public actor ContainersService {
         for dir in directories {
             do {
                 let (config, options) = try Self.getContainerConfiguration(at: dir)
-                let helperPID = Self.runningHelperPID(configuration: config, log: log)
-                if helperPID != nil {
+                let helper = Self.readHelperProcess(configuration: config, log: log)
+                if helper.pid != nil || helper.launchdUnreadable {
                     liveHelpers.insert(config.id)
                 }
-                // A container removed on exit is reaped only once its helper has stopped.
-                if options?.autoRemove ?? false, helperPID == nil {
+                if options?.autoRemove ?? false, !liveHelpers.contains(config.id) {
                     log.info(
                         "reap auto-remove container",
                         metadata: [
@@ -575,7 +575,15 @@ public actor ContainersService {
 
             // A helper left running by an earlier API server still runs its VM. Registering and
             // bootstrapping it again fails, and that failure path would boot the helper out.
-            try await self.refuseStartIfHelperIsLive(configuration: config)
+            do {
+                try await self.refuseIfHelperIsLive(configuration: config, action: "starting it again")
+            } catch {
+                // Leave `restarting` too, and record the failure so the restart policy stops here.
+                state.snapshot.status = .stopped
+                state.setStartError(error: error)
+                await self.setContainerState(id, state, context: context)
+                throw error
+            }
 
             do {
                 // The SSH agent socket is passed in per start via `dynamicEnv`, which the restart
@@ -1129,6 +1137,11 @@ public actor ContainersService {
                 message: "container \(id) is \(state.snapshot.status) and can not be deleted"
             )
         default:
+            // Removing the bundle boots the helper out. Without --force, keep a VM the API server
+            // did not take over.
+            if !force {
+                try await self.refuseIfHelperIsLive(configuration: state.snapshot.configuration, action: "deleting")
+            }
             try await self.lock.withLock(logMetadata: ["acquirer": "\(#function)", "id": "\(id)"]) { context in
                 try await self.cleanUp(id: id, context: context)
             }
@@ -1383,7 +1396,7 @@ public actor ContainersService {
         self.containers.removeValue(forKey: id)
     }
 
-    private func cleanUp(id: String, context: AsyncLock.Context) async throws {
+    func cleanUp(id: String, context: AsyncLock.Context) async throws {
         try await self._cleanUp(id: id)
     }
 
