@@ -33,3 +33,18 @@ container system start                                 # back to Homebrew's cont
 ```
 
 The package is unsigned and its binaries are ad-hoc signed. To remove the fork, stop it and run `sudo /opt/zannagh/container/bin/uninstall-container.sh -k` (`-d` also deletes the shared data folder).
+
+## Docker API (socktainer)
+
+Release packages include [socktainer](https://github.com/socktainer/socktainer) (Apache-2.0; license in `share/doc/socktainer/LICENSE`), which serves a Docker-compatible API on top of the fork. It is built from source at the release pinned in `scripts/socktainer/socktainer.env`. socktainer only runs against the container version it was built for, so the build stops when that pin and the fork's Apple release differ; move the pin together with an Apple update. Debug builds skip it unless `WITH_SOCKTAINER=true`.
+
+Run it as a launchd agent for your user:
+
+```sh
+/opt/zannagh/container/bin/socktainer-service install    # agent me.zannagh.socktainer + Docker context "socktainer"
+docker --context socktainer ps
+/opt/zannagh/container/bin/socktainer-service status
+/opt/zannagh/container/bin/socktainer-service uninstall
+```
+
+The agent puts the fork's `bin` first on its `PATH`, so it talks to the fork's services. Its socket is `<state>/.socktainer/container.sock`, where `<state>` is `<prefix>/var/run/socktainer` when the prefix is writable (as with Homebrew) and `~/.local/state/zannagh-container/socktainer` otherwise. Stop Homebrew's socktainer first (`brew services stop socktainer`): two of them would both act on the same containers, and `install` refuses while it is loaded.

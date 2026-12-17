@@ -54,6 +54,11 @@ PKG_PATH := bin/$(BUILD_CONFIGURATION)/container-installer-unsigned.pkg
 DSYM_DIR := bin/$(BUILD_CONFIGURATION)/bundle/container-dSYM
 DSYM_PATH := bin/$(BUILD_CONFIGURATION)/bundle/container-dSYM.zip
 CODESIGN_OPTS ?= --force --sign - --timestamp=none
+# socktainer (a Docker API on top of container, built from the release pinned in
+# scripts/socktainer/socktainer.env) ships in release packages. Override with
+# WITH_SOCKTAINER=true or WITH_SOCKTAINER=false.
+WITH_SOCKTAINER ?= $(if $(filter release,$(BUILD_CONFIGURATION)),true,false)
+SOCKTAINER_DIR := bin/socktainer
 
 # Strip the staged copies of the executables, never the build products, so the
 # .dSYM bundles that `dsym` collects still match the stripped binaries (strip
@@ -146,6 +151,11 @@ ifeq ($(strip $(CLUSTER_SHIM_BINARY)),)
 		echo "Warning: skipping cluster-shim, so clusters from this build cannot use --shared-image-store. $(CLUSTER_SHIM_MISSING)." >&2; \
 	fi
 endif
+
+.PHONY: socktainer
+socktainer:
+	@echo Building socktainer...
+	@scripts/socktainer/build-socktainer.sh "$(SOCKTAINER_DIR)"
 
 .PHONY: build-tests
 # Shared build stage for every test target: builds the test bundle (and the
@@ -244,6 +254,14 @@ $(STAGING_DIR):
 
 	@echo Install uninstaller script
 	@install scripts/uninstall-container.sh "$(join $(STAGING_DIR), bin/uninstall-container.sh)"
+	@if [ "$(WITH_SOCKTAINER)" = "true" ]; then \
+		echo Install socktainer; \
+		"$(MAKE)" --no-print-directory socktainer || exit 1; \
+		mkdir -p "$(join $(STAGING_DIR), share/doc/socktainer)"; \
+		install -m 0755 "$(SOCKTAINER_DIR)/out/socktainer" "$(join $(STAGING_DIR), bin/socktainer)"; \
+		install -m 0755 scripts/socktainer/socktainer-service.sh "$(join $(STAGING_DIR), bin/socktainer-service)"; \
+		install -m 0644 "$(SOCKTAINER_DIR)/out/LICENSE" "$(join $(STAGING_DIR), share/doc/socktainer/LICENSE)"; \
+	fi
 
 .PHONY: installer-pkg
 installer-pkg: $(STAGING_DIR)
@@ -265,6 +283,10 @@ installer-pkg: $(STAGING_DIR)
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/cluster-hoststore/bin/cluster-hoststore)"
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/build/bin/build)"
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/builder/bin/builder)"
+	@if [ -f "$(join $(STAGING_DIR), bin/socktainer)" ]; then \
+		if [ "$(STRIP_BINARIES)" = "true" ]; then strip $(STRIP_OPTS) "$(join $(STAGING_DIR), bin/socktainer)" || exit 1; fi; \
+		codesign $(CODESIGN_OPTS) --identifier me.zannagh.socktainer "$(join $(STAGING_DIR), bin/socktainer)" || exit 1; \
+	fi
 
 	@echo Creating application installer
 	@pkgbuild --root "$(STAGING_DIR)" --identifier $(PKG_IDENTIFIER) --install-location $(PKG_INSTALL_LOCATION) --version ${RELEASE_VERSION} $(PKG_PATH)
