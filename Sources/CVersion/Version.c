@@ -24,6 +24,10 @@ const char* get_release_version() {
     return RELEASE_VERSION;
 }
 
+const char* get_fork_release() {
+    return FORK_RELEASE;
+}
+
 const char* get_swift_containerization_version() {
     return CZ_VERSION;
 }

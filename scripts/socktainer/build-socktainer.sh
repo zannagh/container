@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the pinned socktainer release from source.
 #
-# Usage: build-socktainer.sh <work dir>
+# Usage: build-socktainer.sh <work dir> [--prepare-only]
+# --prepare-only stops before the build: it checks that the pinned source fits this fork.
 # Leaves the binary in <work dir>/out/socktainer and its license in <work dir>/out/LICENSE.
 # The source is checked out at the tag in socktainer.env, and the commit is verified.
 # Dependencies come from socktainer's own Package.resolved (--force-resolved-versions).
@@ -32,21 +33,10 @@ checkout_source() {
     fi
 }
 
-# The Apple release this fork is based on: the newer of the newest x.y.z tag in its
-# history and the version part of RELEASE_VERSION (v1.8.0-z0 gives 1.8.0). Either
-# alone can lag: Apple's tags are not always mirrored here, and between fork tags
-# git describe may name the previous one.
-fork_apple_version() {
-    {
-        git tag --merged HEAD | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
-        echo "${RELEASE_VERSION:-}" | sed -nE 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/p'
-    } | sort -V | tail -1
-}
-
 check_container_version() {
     local wanted fork
     wanted="$(jq -r '.pins[] | select(.identity == "container") | .state.version' "$src/Package.resolved")"
-    fork="$(fork_apple_version)"
+    fork="$("$here/../fork-version.sh" base)"
     if [ "$wanted" = "$fork" ]; then
         echo "socktainer $SOCKTAINER_VERSION is built for container $wanted, as this fork"
         return 0
@@ -54,6 +44,24 @@ check_container_version() {
     echo "error: socktainer $SOCKTAINER_VERSION is built for container $wanted, this fork is based on ${fork:-an unknown release}." >&2
     echo "       socktainer will refuse to run against it. Pick a socktainer release for $fork in scripts/socktainer/socktainer.env." >&2
     [ "${SOCKTAINER_ALLOW_MISMATCH:-}" = "1" ]
+}
+
+# The version of this fork, which the services it talks to report.
+container_version() { echo "${RELEASE_VERSION:-$("$here/../fork-version.sh" version)}"; }
+
+expect_container_version() {
+    git -C "$src" checkout --quiet -- Package.swift
+    "$here/expect-container-version.sh" "$src/Package.swift" "$(container_version)"
+}
+
+# The built program must hold the version as a string of its own, wherever it comes from.
+check_built_version() {
+    local version
+    version="$(container_version)"
+    if ! strings -a "$out/socktainer" | grep -xF "$version" > /dev/null; then
+        echo "error: the built socktainer does not hold the container version $version; see expect-container-version.sh" >&2
+        return 1
+    fi
 }
 
 build() {
@@ -70,9 +78,11 @@ build() {
     mkdir -p "$out"
     install -m 0755 "$bin_dir/socktainer" "$out/socktainer"
     install -m 0644 "$src/LICENSE" "$out/LICENSE"
+    check_built_version
     "$out/socktainer" --version
 }
 
 checkout_source
 check_container_version
-build
+expect_container_version
+[ "${2:-}" = "--prepare-only" ] || build

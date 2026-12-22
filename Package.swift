@@ -26,6 +26,7 @@ let scForkVersion = "0.54.0-z1"
 
 let releaseVersion = ProcessInfo.processInfo.environment["RELEASE_VERSION"] ?? "0.0.0"
 let gitCommit = ProcessInfo.processInfo.environment["GIT_COMMIT"] ?? "unspecified"
+let forkRelease = ProcessInfo.processInfo.environment["FORK_RELEASE"] ?? "unreleased"
 let builderShimVersion = "0.13.3"
 let scVersion = "0.54.0"
 
@@ -728,6 +729,7 @@ let package = Package(
                 .define("CZ_VERSION", to: "\"\(scVersion)\""),
                 .define("GIT_COMMIT", to: "\"\(gitCommit)\""),
                 .define("RELEASE_VERSION", to: "\"\(releaseVersion)\""),
+                .define("FORK_RELEASE", to: "\"\(forkRelease)\""),
                 .define("BUILDER_SHIM_VERSION", to: "\"\(builderShimVersion)\""),
             ],
         ),

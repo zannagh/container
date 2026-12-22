@@ -39,4 +39,7 @@ public struct SystemHealth: Sendable, Codable {
 
     /// The app name label returned by the server.
     public let apiServerAppName: String
+
+    /// The fork the server was built from and its release; nil for Apple's own server.
+    public let apiServerFork: String?
 }

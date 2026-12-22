@@ -34,6 +34,7 @@ struct TestCLIVersion {
         let buildType: String
         let commit: String
         let appName: String
+        let fork: String?
         let server: VersionInfo?
     }
 
@@ -75,6 +76,8 @@ struct TestCLIVersion {
             #expect(!decoded[0].version.isEmpty)
             #expect(!decoded[0].commit.isEmpty)
             #expect(decoded[0].buildType == expectedBuildType())
+            #expect(decoded.allSatisfy { $0.fork?.hasPrefix("zannagh/container ") == true })
+            #expect(decoded.allSatisfy { $0.version.split(separator: ".").allSatisfy { Int($0) != nil } })
         }
     }
 

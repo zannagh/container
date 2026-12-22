@@ -70,6 +70,7 @@ public enum XPCKeys: String {
     case apiServerCommit
     case apiServerBuild
     case apiServerAppName
+    case apiServerFork
 
     /// Process request keys.
     case signal

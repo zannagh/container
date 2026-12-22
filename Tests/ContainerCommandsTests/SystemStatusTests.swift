@@ -90,6 +90,27 @@ struct SystemStatusTests {
     }
 
     @Test
+    func forkIsAFieldOfItsOwnAndOptional() throws {
+        // Apple's own services report no fork: no row and no JSON key.
+        let apple = makeRunningPayload()
+        #expect(!Application.SystemStatus.statusTable(apple).contains(".fork"))
+        #expect(try !Output.renderJSON(apple).contains("\"fork\""))
+
+        let fork = "zannagh/container 1.7.1-z8"
+        let payload = Application.StatusPayload(
+            status: "running",
+            client: Application.ClientInfo(version: "1.7.1108", build: "release", commit: "abcdef", appName: "container", fork: fork),
+            server: Application.ServerInfo(version: "1.7.1108", build: "release", commit: "abcdef", appName: "container-apiserver", fork: fork)
+        )
+        let table = Application.SystemStatus.statusTable(payload)
+        #expect(table.contains("client.fork"))
+        #expect(table.contains("server.fork"))
+        let decoded = try JSONDecoder().decode(Application.StatusPayload.self, from: Data(try Output.renderJSON(payload).utf8))
+        #expect(decoded.server?.version == "1.7.1108")
+        #expect(decoded.server?.fork == fork)
+    }
+
+    @Test
     func imageCountIsRecordedOnResourceCounts() {
         let resources = Application.ResourceCounts(containersTotal: 3, containersRunning: 1)
         let updated = Application.SystemStatus.withImageCount(resources, imageCount: 7)

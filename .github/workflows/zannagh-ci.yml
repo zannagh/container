@@ -47,6 +47,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # This repository does not have the tags of Apple's newest releases; the version needs them.
+      - name: Fetch Apple's tags
+        run: git fetch --quiet --tags https://github.com/apple/container.git
+      - name: Test the version scripts
+        run: scripts/test-fork-version.sh
+      # Only release builds include socktainer; find out before one that its source does not fit.
+      # An Apple release that socktainer does not support yet is reported here, not refused, so
+      # that it can be merged. The release workflow refuses it.
+      - name: Check the pinned socktainer source
+        env:
+          SOCKTAINER_ALLOW_MISMATCH: "1"
+        run: scripts/socktainer/build-socktainer.sh bin/socktainer --prepare-only
       - uses: actions/download-artifact@v4
         with:
           name: cluster-shim
@@ -67,10 +79,9 @@ jobs:
           cat "$work/PackageInfo"
           grep -q 'identifier="me.zannagh.container-installer"' "$work/PackageInfo"
           grep -q 'install-location="/opt/zannagh/container"' "$work/PackageInfo"
-          expected="$(git describe --tags --always)"
-          expected="${expected#v}"
-          bin/container --version
-          bin/container --version | grep -F "$expected"
+          pkgutil --expand-full "$pkg" "$work/expanded"
+          scripts/check-version-output.sh "$work/expanded/Payload" \
+            "$(scripts/fork-version.sh version)" "$(scripts/fork-version.sh release)"
       - name: Collect package
         run: |
           mkdir -p outputs

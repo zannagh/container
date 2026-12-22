@@ -40,7 +40,8 @@ extension Application {
                 version: ReleaseVersion.version(),
                 buildType: ReleaseVersion.buildType(),
                 commit: ReleaseVersion.gitCommit() ?? "unspecified",
-                appName: "container"
+                appName: "container",
+                fork: ReleaseVersion.fork()
             )
 
             // Try to get API server version info
@@ -51,7 +52,8 @@ extension Application {
                     version: health.apiServerVersion,
                     buildType: health.apiServerBuild,
                     commit: health.apiServerCommit,
-                    appName: health.apiServerAppName
+                    appName: health.apiServerAppName,
+                    fork: health.apiServerFork
                 )
             } catch {
                 serverInfo = nil
@@ -65,8 +67,8 @@ extension Application {
         }
 
         private static func versionTable(_ versions: [VersionInfo]) -> String {
-            let header = ["COMPONENT", "VERSION", "BUILD", "COMMIT"]
-            let rows = [header] + versions.map { [$0.appName, $0.version, $0.buildType, $0.commit] }
+            let header = ["COMPONENT", "VERSION", "BUILD", "COMMIT", "FORK"]
+            let rows = [header] + versions.map { [$0.appName, $0.version, $0.buildType, $0.commit, $0.fork ?? "-"] }
             return TableOutput(rows: rows).format()
         }
     }
@@ -76,5 +78,6 @@ extension Application {
         let buildType: String
         let commit: String
         let appName: String
+        var fork: String?
     }
 }

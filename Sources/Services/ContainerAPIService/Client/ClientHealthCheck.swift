@@ -59,7 +59,8 @@ extension ClientHealthCheck {
             apiServerVersion: apiServerVersion,
             apiServerCommit: apiServerCommit,
             apiServerBuild: apiServerBuild,
-            apiServerAppName: apiServerAppName
+            apiServerAppName: apiServerAppName,
+            apiServerFork: reply.string(key: .apiServerFork)
         )
     }
 
