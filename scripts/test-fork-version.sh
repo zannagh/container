@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests of fork-version.sh and check-version-output.sh, in a throwaway git repository.
+# Tests of fork-version.sh, check-version-output.sh and socktainer/expect-container-version.sh,
+# in a throwaway folder.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -94,6 +95,21 @@ programs "1.7.1-z7 (build: release, commit: 1234567)"
 refused "a version that is not plain" output 1.7.1-z7 1.7.1-z7
 programs "1.7.1108 (build: release, commit: 1234567)"
 refused "a program without the fork field" output 1.7.1108 1.7.1-z8
+
+# The line of socktainer's Package.swift that sets the container version it expects.
+expect_version() { "$here/socktainer/expect-container-version.sh" "$work/Package.swift" "$1"; }
+known='                .define("APPLE_CONTAINER_VERSION", to: "\"\(resolvedVersion(for: "container"))\""),'
+printf 'before\n%s\nafter\n' "$known" > "$work/Package.swift"
+expect_version 1.7.1108
+equals "socktainer expects the fork's version" \
+    'before|                .define("APPLE_CONTAINER_VERSION", to: "\"1.7.1108\""),|after|' "$(tr '\n' '|' < "$work/Package.swift")"
+refused "an edited line is not edited again" expect_version 1.7.1108
+printf '%s\n' "${known/APPLE_CONTAINER_VERSION/CONTAINER_VERSION_NOW}" > "$work/Package.swift"
+refused "a renamed setting" expect_version 1.7.1108
+printf '%s\n%s\n' "$known" "$known" > "$work/Package.swift"
+refused "a setting that is there twice" expect_version 1.7.1108
+printf '%s\n' "${known/resolvedVersion/pinnedVersion}" > "$work/Package.swift"
+refused "a setting with another value" expect_version 1.7.1108
 
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

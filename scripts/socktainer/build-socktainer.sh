@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the pinned socktainer release from source.
 #
-# Usage: build-socktainer.sh <work dir>
+# Usage: build-socktainer.sh <work dir> [--prepare-only]
+# --prepare-only stops before the build: it checks that the pinned source fits this fork.
 # Leaves the binary in <work dir>/out/socktainer and its license in <work dir>/out/LICENSE.
 # The source is checked out at the tag in socktainer.env, and the commit is verified.
 # Dependencies come from socktainer's own Package.resolved (--force-resolved-versions).
@@ -45,17 +46,20 @@ check_container_version() {
     [ "${SOCKTAINER_ALLOW_MISMATCH:-}" = "1" ]
 }
 
-# socktainer compares the version of the running services with the container version it was
-# built with: it warns when they differ, and does not start the services by itself. This fork
-# has a version of its own on top of the same Apple release (checked above), so expect that one.
-expect_fork_version() {
-    local version
-    version="${RELEASE_VERSION:-$("$here/../fork-version.sh" version)}"
+# The version of this fork, which the services it talks to report.
+container_version() { echo "${RELEASE_VERSION:-$("$here/../fork-version.sh" version)}"; }
+
+expect_container_version() {
     git -C "$src" checkout --quiet -- Package.swift
-    sed -i.orig -E "s/^( *\.define\(\"APPLE_CONTAINER_VERSION\", to: ).*/\1\"\\\\\"$version\\\\\"\"),/" "$src/Package.swift"
-    rm "$src/Package.swift.orig"
-    if ! grep -qF ".define(\"APPLE_CONTAINER_VERSION\", to: \"\\\"$version\\\"\")," "$src/Package.swift"; then
-        echo "error: could not set the container version in socktainer's Package.swift" >&2
+    "$here/expect-container-version.sh" "$src/Package.swift" "$(container_version)"
+}
+
+# The built program must hold the version as a string of its own, wherever it comes from.
+check_built_version() {
+    local version
+    version="$(container_version)"
+    if ! strings -a "$out/socktainer" | grep -xF "$version" > /dev/null; then
+        echo "error: the built socktainer does not hold the container version $version; see expect-container-version.sh" >&2
         return 1
     fi
 }
@@ -74,10 +78,11 @@ build() {
     mkdir -p "$out"
     install -m 0755 "$bin_dir/socktainer" "$out/socktainer"
     install -m 0644 "$src/LICENSE" "$out/LICENSE"
+    check_built_version
     "$out/socktainer" --version
 }
 
 checkout_source
 check_container_version
-expect_fork_version
-build
+expect_container_version
+[ "${2:-}" = "--prepare-only" ] || build
