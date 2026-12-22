@@ -34,8 +34,15 @@ build-tests test integration integration-only coverage coverage-all coverage-uni
 # ordinary builds; the coverage-* targets opt in via a target-specific value so
 # only those goals compile instrumented binaries.
 COVERAGE_FLAG ?=
-# Fork tags are v<apple-version>-z<n>; the version string drops the leading v (1.7.1-z1).
-export RELEASE_VERSION ?= $(patsubst v%,%,$(shell git describe --tags --always))
+# The fork's version is plain X.Y.N (scripts/fork-version.sh); its release and distance to it
+# are reported in a field of their own.
+ifndef RELEASE_VERSION
+RELEASE_VERSION := $(or $(shell scripts/fork-version.sh version),$(error scripts/fork-version.sh failed))
+endif
+ifndef FORK_RELEASE
+FORK_RELEASE := $(or $(shell scripts/fork-version.sh release),$(error scripts/fork-version.sh failed))
+endif
+export RELEASE_VERSION FORK_RELEASE
 # The fork's installer: its own package identifier and prefix, so it never takes over
 # the receipt or files of Apple's package (com.apple.container-installer in /usr/local).
 PKG_IDENTIFIER ?= me.zannagh.container-installer

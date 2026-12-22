@@ -32,21 +32,10 @@ checkout_source() {
     fi
 }
 
-# The Apple release this fork is based on: the newer of the newest x.y.z tag in its
-# history and the version part of RELEASE_VERSION (v1.8.0-z0 gives 1.8.0). Either
-# alone can lag: Apple's tags are not always mirrored here, and between fork tags
-# git describe may name the previous one.
-fork_apple_version() {
-    {
-        git tag --merged HEAD | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
-        echo "${RELEASE_VERSION:-}" | sed -nE 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/p'
-    } | sort -V | tail -1
-}
-
 check_container_version() {
     local wanted fork
     wanted="$(jq -r '.pins[] | select(.identity == "container") | .state.version' "$src/Package.resolved")"
-    fork="$(fork_apple_version)"
+    fork="$("$here/../fork-version.sh" base)"
     if [ "$wanted" = "$fork" ]; then
         echo "socktainer $SOCKTAINER_VERSION is built for container $wanted, as this fork"
         return 0
@@ -54,6 +43,21 @@ check_container_version() {
     echo "error: socktainer $SOCKTAINER_VERSION is built for container $wanted, this fork is based on ${fork:-an unknown release}." >&2
     echo "       socktainer will refuse to run against it. Pick a socktainer release for $fork in scripts/socktainer/socktainer.env." >&2
     [ "${SOCKTAINER_ALLOW_MISMATCH:-}" = "1" ]
+}
+
+# socktainer compares the version of the running services with the container version it was
+# built with: it warns when they differ, and does not start the services by itself. This fork
+# has a version of its own on top of the same Apple release (checked above), so expect that one.
+expect_fork_version() {
+    local version
+    version="${RELEASE_VERSION:-$("$here/../fork-version.sh" version)}"
+    git -C "$src" checkout --quiet -- Package.swift
+    sed -i.orig -E "s/^( *\.define\(\"APPLE_CONTAINER_VERSION\", to: ).*/\1\"\\\\\"$version\\\\\"\"),/" "$src/Package.swift"
+    rm "$src/Package.swift.orig"
+    if ! grep -qF ".define(\"APPLE_CONTAINER_VERSION\", to: \"\\\"$version\\\"\")," "$src/Package.swift"; then
+        echo "error: could not set the container version in socktainer's Package.swift" >&2
+        return 1
+    fi
 }
 
 build() {
@@ -75,4 +79,5 @@ build() {
 
 checkout_source
 check_container_version
+expect_fork_version
 build

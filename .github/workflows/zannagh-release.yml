@@ -6,10 +6,24 @@ permissions:
 on:
   push:
     tags:
-      - "v[0-9]+.[0-9]+.[0-9]+-z[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
+  tag:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Before the long build: v<X.Y>.<1000 + 100 * Apple's patch + build>, build 1 to 99, on the
+      # Apple release this commit contains. See ZANNAGH.md.
+      - env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/fork-version.sh check-tag "${TAG}"
+
   ci:
+    needs: tag
     uses: ./.github/workflows/zannagh-ci.yml
     with:
       release: true

@@ -1452,7 +1452,7 @@ container system version [--format <format>] [--debug]
 
 **Table Output**
 
-Columns: `COMPONENT`, `VERSION`, `BUILD`, `COMMIT`.
+Columns: `COMPONENT`, `VERSION`, `BUILD`, `COMMIT`, `FORK`. `FORK` names the fork a component was built from and its release, and is `-` for Apple's own builds; the other formats leave the `fork` field out then.
 
 Example:
 

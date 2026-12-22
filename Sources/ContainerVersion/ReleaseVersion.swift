@@ -21,6 +21,7 @@ public struct ReleaseVersion {
     public static func singleLine(appName: String) -> String {
         var versionDetails: [String: String] = ["build": buildType()]
         versionDetails["commit"] = gitCommit().map { String($0.prefix(7)) } ?? "unspecified"
+        versionDetails["fork"] = fork()
         let extras: String = versionDetails.map { "\($0): \($1)" }.sorted().joined(separator: ", ")
 
         return "\(appName) version \(version()) (\(extras))"
@@ -42,5 +43,12 @@ public struct ReleaseVersion {
 
     public static func gitCommit() -> String? {
         get_git_commit().map { String(cString: $0) }
+    }
+
+    /// The repository of this fork and its release, for example `zannagh/container 1.7.1-z8`:
+    /// Apple's release and the fork's build on it. Apple's own builds have no such field, and
+    /// the version alone does not tell the two apart.
+    public static func fork() -> String {
+        "zannagh/container " + (get_fork_release().map { String(cString: $0) } ?? "unreleased")
     }
 }

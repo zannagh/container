@@ -74,7 +74,8 @@ extension Application {
                 version: ReleaseVersion.version(),
                 build: ReleaseVersion.buildType(),
                 commit: ReleaseVersion.gitCommit() ?? "unspecified",
-                appName: "container"
+                appName: "container",
+                fork: ReleaseVersion.fork()
             )
 
             let host = HostInfo(
@@ -87,7 +88,8 @@ extension Application {
                 version: health.apiServerVersion,
                 build: health.apiServerBuild,
                 commit: health.apiServerCommit,
-                appName: health.apiServerAppName
+                appName: health.apiServerAppName,
+                fork: health.apiServerFork
             )
 
             let paths = PathInfo(
@@ -138,6 +140,9 @@ extension Application {
                 rows.append(["client.version", client.version])
                 rows.append(["client.build", client.build])
                 rows.append(["client.commit", client.commit])
+                if let fork = client.fork {
+                    rows.append(["client.fork", fork])
+                }
             }
 
             if let host = status.host {
@@ -151,6 +156,9 @@ extension Application {
                 rows.append(["server.build", server.build])
                 rows.append(["server.commit", server.commit])
                 rows.append(["server.appName", server.appName])
+                if let fork = server.fork {
+                    rows.append(["server.fork", fork])
+                }
             }
 
             if let paths = status.paths {
@@ -201,6 +209,7 @@ extension Application {
         let build: String
         let commit: String
         let appName: String
+        var fork: String?
     }
 
     struct ServerInfo: Codable {
@@ -208,6 +217,7 @@ extension Application {
         let build: String
         let commit: String
         let appName: String
+        var fork: String?
     }
 
     struct HostInfo: Codable {
