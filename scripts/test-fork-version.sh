@@ -36,6 +36,7 @@ cd "$work"
 git init -q -b main repo
 cd repo
 
+equals "outside a git checkout" "0.0.0 unreleased " "$(cd "$work" && all 2> /dev/null)"
 commit one
 equals "no tag at all" "0.0.0 unreleased " "$(all)"
 git tag 1.7.1
@@ -48,6 +49,11 @@ commit next
 equals "between releases the version stays plain" "1.7.1107 1.7.1-z7+1 1.7.1" "$(all)"
 refused "a tag that does not exist here" fork check-tag v1.7.1108
 
+for tag in v1.7.1208 v1.8.1001 v2.0.1001; do
+    git tag "$tag"
+    refused "$tag, for an Apple release that is not in the history" fork check-tag "$tag"
+    git tag -d "$tag" > /dev/null
+done
 git tag v1.7.1108
 equals "a release" "1.7.1108 1.7.1-z8 1.7.1" "$(all)"
 equals "its tag is accepted" 1.7.1108 "$(fork check-tag v1.7.1108)"

@@ -1461,28 +1461,30 @@ container system version
 ```
 
 ```
-COMPONENT            VERSION                                                             BUILD    COMMIT
-container            1.2.3                                                               debug    abcdef1
-container-apiserver  container-apiserver version 1.2.3 (build: release, commit: 1234abc)  release  1234abcdef
+COMPONENT            VERSION   BUILD    COMMIT      FORK
+container            1.7.1108  release  1234abcdef  zannagh/container 1.7.1-z8
+container-apiserver  1.7.1108  release  1234abcdef  zannagh/container 1.7.1-z8
 ```
 
 **JSON Output**
 
-Each entry in the array represents a component. If the API server responds to a health check, a second entry is included. The API server's `version` field is its full single-line version string.
+Each entry in the array represents a component. If the API server responds to a health check, a second entry is included.
 
 ```json
 [
   {
     "appName": "container",
-    "buildType": "debug",
-    "commit": "abcdef1",
-    "version": "1.2.3"
+    "buildType": "release",
+    "commit": "1234abcdef",
+    "fork": "zannagh/container 1.7.1-z8",
+    "version": "1.7.1108"
   },
   {
     "appName": "container-apiserver",
     "buildType": "release",
     "commit": "1234abcdef",
-    "version": "container-apiserver version 1.2.3 (build: release, commit: 1234abc)"
+    "fork": "zannagh/container 1.7.1-z8",
+    "version": "1.7.1108"
   }
 ]
 ```
@@ -1492,14 +1494,16 @@ Each entry in the array represents a component. If the API server responds to a 
 Equivalent to the JSON output but in YAML format.
 
 ```yaml
-- version: 1.2.3
-  buildType: debug
-  commit: abcdef1
+- version: 1.7.1108
+  buildType: release
+  commit: 1234abcdef
   appName: container
-- version: 'container-apiserver version 1.2.3 (build: release, commit: 1234abc)'
+  fork: zannagh/container 1.7.1-z8
+- version: 1.7.1108
   buildType: release
   commit: 1234abcdef
   appName: container-apiserver
+  fork: zannagh/container 1.7.1-z8
 ```
 
 **TOML Output**
@@ -1509,15 +1513,17 @@ TOML output wraps the component array under an `items` key.
 ```toml
 [[items]]
 appName = "container"
-buildType = "debug"
-commit = "abcdef1"
-version = "1.2.3"
+buildType = "release"
+commit = "1234abcdef"
+fork = "zannagh/container 1.7.1-z8"
+version = "1.7.1108"
 
 [[items]]
 appName = "container-apiserver"
 buildType = "release"
 commit = "1234abcdef"
-version = "container-apiserver version 1.2.3 (build: release, commit: 1234abc)"
+fork = "zannagh/container 1.7.1-z8"
+version = "1.7.1108"
 ```
 
 ### `container system logs`

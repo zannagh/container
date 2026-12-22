@@ -47,10 +47,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # This repository does not have the tags of Apple's newest releases; the version needs them.
+      - name: Fetch Apple's tags
+        run: git fetch --quiet --tags https://github.com/apple/container.git
       - name: Test the version scripts
         run: scripts/test-fork-version.sh
       # Only release builds include socktainer; find out before one that its source does not fit.
+      # An Apple release that socktainer does not support yet is reported here, not refused, so
+      # that it can be merged. The release workflow refuses it.
       - name: Check the pinned socktainer source
+        env:
+          SOCKTAINER_ALLOW_MISMATCH: "1"
         run: scripts/socktainer/build-socktainer.sh bin/socktainer --prepare-only
       - uses: actions/download-artifact@v4
         with:

@@ -42,11 +42,11 @@ A `sync/<version>` branch is created once. Delete it (and close its pull request
 
 Both workflows need the repository secret `UPSTREAM_SYNC_TOKEN`: a fine-grained token for this repository with Contents, Pull requests and Workflows (read and write). The default token may not push changes to `.github/workflows`, which Apple's releases contain, and pull requests it opens start no CI.
 
-Builds between releases report the version of the last release, and the `fork` field counts the commits since (`1.7.1-z8+3`). After a merge of a newer Apple release the version has build 0 (1.8.1000) until the first release on it. That needs Apple's tag in the clone; without it the previous base is used. `scripts/fork-version.sh` works all of this out from the tags.
+Builds between releases report the version of the last release, and the `fork` field counts the commits since (`1.7.1-z8+3`). After a merge of a newer Apple release the version has build 0 (1.8.1000) until the first release on it. That needs Apple's tag in the clone (`git fetch --tags https://github.com/apple/container.git`, which CI does too); without it the previous base is used. `scripts/fork-version.sh` works all of this out from the tags.
 
 ## Release
 
-Push the tag, for example `v1.7.1108`, on a commit of `zannagh/main` whose CI passed. The `Release` workflow checks the tag, builds, tests and creates the GitHub release with its assets. Do not create the release by hand: the workflow stops when one exists for the tag.
+Push the tag, for example `v1.7.1108`, on a commit of `zannagh/main` whose CI passed. The `Release` workflow checks the tag and that the pinned socktainer supports this Apple release, builds, tests and creates the GitHub release with its assets. Do not create the release by hand: the workflow stops when one exists for the tag.
 
 ## Build
 

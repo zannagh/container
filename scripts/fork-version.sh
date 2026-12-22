@@ -16,7 +16,8 @@
 # The 1000 keeps it apart from Apple's own versions: without it, the first build on 1.8.0
 # would be 1.8.1. Release tags are v<version>. Older ones are v<Apple's version>-z<build> and
 # are read the same way (v1.7.1-z7 is 1.7.1107). After a merge of a newer Apple release that has
-# no fork release yet, the build is 0 (1.8.1000).
+# no fork release yet, the build is 0 (1.8.1000). Without any tag, or outside a git checkout,
+# the version is 0.0.0.
 set -euo pipefail
 
 die() {
@@ -49,7 +50,7 @@ newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail 
 # Prints "<version> <tag>" of the newest fork release in HEAD's history, if any.
 newest_release() {
     local tag parts
-    git tag --merged HEAD --list 'v*' 2> /dev/null | while read -r tag; do
+    { git tag --merged HEAD --list 'v*' || true; } | while read -r tag; do
         parts="$(decode_tag "$tag")" || continue
         # shellcheck disable=SC2086 # three words
         echo "$(encode $parts) $tag"
@@ -58,7 +59,7 @@ newest_release() {
 
 # Prints the newest Apple release in HEAD's history, if any (Apple's tags have no v).
 newest_apple_tag() {
-    { git tag --merged HEAD 2> /dev/null || true; } \
+    { git tag --merged HEAD || true; } \
         | { grep -E '^[0-9]+\.[0-9]+\.[0-9]{1,2}$' || true; } | sort -V | tail -1
 }
 
@@ -93,6 +94,8 @@ check_tag() {
     version="$(encode $parts)"
     read_history
     [ "$version" = "$VERSION" ] || die "$1 is not the version of this commit, which is $VERSION (on Apple's ${BASE:-unknown release})"
+    [ "$BASE" = "$(newest_apple_tag)" ] \
+        || die "$1 is for Apple's $BASE, but the newest Apple release in this commit's history is $(newest_apple_tag | grep . || echo unknown)"
     [[ "$RELEASE" != *+* ]] || die "$1 does not point at this commit"
     echo "$version"
 }
